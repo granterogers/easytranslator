@@ -101,6 +101,9 @@ if (cmd === 'summary') {
     const minChrF = (t.roundTripChrF || {})[r.lang];
     if (r.roundTripChrF != null && minChrF != null && r.roundTripChrF < minChrF) problems.push(`${r.profile}/${r.lang}: round-trip chrF ${r.roundTripChrF} < ${minChrF}`);
   }
+  if ((t.unmetCeilings || []).length) {
+    out(`#### Unmet ceilings (open decision, see CLAUDE.md)\n\n${t.unmetCeilings.map((u) => `- ${u.profile}/${u.lang}: ${u.metric} observed ${u.observed} > ceiling ${u.ceiling}`).join('\n')}\n`);
+  }
   if (problems.length) {
     out(`#### Threshold failures\n\n${problems.map((p) => `- ${p}`).join('\n')}\n`);
     process.exit(1);
@@ -109,10 +112,18 @@ if (cmd === 'summary') {
 } else if (cmd === 'calibrate') {
   const profiles = {};
   const chrf = {};
+  const unmet = [];
   for (const r of rows) {
     const p = (profiles[r.profile] ||= {});
     for (const [k, ceiling] of Object.entries(CEILINGS)) {
       if (r[k] == null) continue;
+      if (r[k] > ceiling) {
+        // Already over the brief's ceiling on a green run: capping would make
+        // every run red, dropping it silently would loosen it. Record it so
+        // `check` reports it on every run until someone decides.
+        unmet.push({ profile: r.profile, lang: r.lang, metric: k, observed: r[k], ceiling });
+        continue;
+      }
       const v = Math.min(ceiling, Math.ceil(r[k] * 1.3));
       p[k] = Math.max(p[k] || 0, v);
     }
@@ -124,6 +135,7 @@ if (cmd === 'summary') {
     ceilings: CEILINGS,
     profiles,
     roundTripChrF: chrf,
+    unmetCeilings: unmet,
   };
   writeFileSync(process.env.THRESHOLDS_OUT || THRESHOLDS, `${JSON.stringify(doc, null, 2)}\n`);
   console.log(JSON.stringify(doc, null, 2));

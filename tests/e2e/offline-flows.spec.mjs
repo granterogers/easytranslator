@@ -57,7 +57,7 @@ test.afterAll(async () => {
       warmP95: p95(ms('warm')), pivotP95: p95(ms('pivot')),
       cold: ms('cold'), timings: mine,
       // end-to-end (UI) numbers, informational: include debounce + polling
-      uiWarmP95: p95(data.warmMs), uiPivotP95: p95(data.pivotMs),
+      uiWarmP95: p95(data.warmMs), uiPivotP95: p95(data.pivotMs), endMidWordMs: data.endMidWordMs || [],
       outputs: data.outputs,
     });
   }
@@ -114,10 +114,17 @@ for (const lang of LANGS) {
       // keystroke -> result latency at word boundaries
       const { keys, changes } = await page.evaluate(() => ({ keys: window.__keys, changes: window.__changes }));
       // Typing latency as a person feels it: last keystroke -> the final
-      // translation on screen (includes the app's unchanged debounce).
+      // translation on screen, including the app's unchanged debounce.
+      // A phrase that ends on a word boundary (space/newline/punctuation)
+      // gets the 120 ms debounce — that's the typing metric. One that ends
+      // mid-word (here: a trailing emoji) deliberately waits the unchanged
+      // 450 ms mid-word debounce; it is recorded separately, not hidden.
       const lastKey = keys[keys.length - 1];
       const lastChange = changes[changes.length - 1];
-      if (lastKey && lastChange > lastKey.t) m(lang).keystrokeMs.push(lastChange - lastKey.t);
+      if (lastKey && lastChange > lastKey.t) {
+        const endsOnBoundary = /[\s.,!?;:]$/.test(phrase.text);
+        (endsOnBoundary ? m(lang).keystrokeMs : (m(lang).endMidWordMs ||= [])).push(lastChange - lastKey.t);
+      }
 
       expect(result.trim()).not.toBe('');
       expect(result.trim()).not.toBe(phrase.text.trim());

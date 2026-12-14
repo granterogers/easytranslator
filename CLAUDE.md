@@ -607,6 +607,13 @@ build fetches them on Actions every run.
   → `report` → `deploy` (main only) → `live-smoke` (flows 1, 2, 8, 9
   against the live URL on desktop-chrome and iphone). Weekly schedule: test
   + live-smoke, no deploy.
+- **Metrics**: cold / warm / pivot are the engine's own timings
+  (`window.__offlineTestHooks.timings`, i.e. engine call durations).
+  Typing is last keystroke → final translation for phrases ending on a
+  word boundary (so it includes the unchanged 120 ms debounce); a phrase
+  ending mid-word pays the unchanged 450 ms debounce and is recorded
+  separately (`endMidWordMs`). Memory is Chromium renderer RSS via CDP +
+  `/proc`, total and as the engine's increase over the open app.
 - **Thresholds**: `tests/thresholds.json` (time/memory = observed × 1.3,
   round-trip chrF = observed − 8, capped at cold 6 s, warm 400 ms, typing
   600 ms, pivot 800 ms, memory 350 MB / 500 MB pivot). To recalibrate:

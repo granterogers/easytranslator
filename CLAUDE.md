@@ -431,7 +431,7 @@
   engine (see below): it only answers when no pack is installed for the
   pair, or the engine failed. Adding another pair means adding another
   `"src:tgt"` entry to `DICTIONARIES`, nothing else.
-- On-device translation is back (v2.1), **by explicit request this time**
+- On-device translation is back (v3.0; developed as 2.1.x), **by explicit request this time**
   and rebuilt from scratch with the earlier failure modes designed out —
   see "Offline translation (on-device)" below. The dictionary stays the
   true last resort underneath it.

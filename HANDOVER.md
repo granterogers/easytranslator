@@ -112,7 +112,7 @@ Full detail (timeouts, MyMemory's length limit, Google's response
 shape, the LibreTranslate mirror list) is in `CLAUDE.md`'s Translation
 Backend section.
 
-On-device translation came back in v2.1 by explicit request, rebuilt
+On-device translation came back in v3.0 (developed as 2.1.x) by explicit request, rebuilt
 to avoid what sank the earlier attempt: small Firefox Translations models
 only (never a large model, 60 MB per-file cap), opt-in one-tap downloads
 within a storage budget, one pair loaded at a time, hard timeouts, and a

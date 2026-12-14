@@ -1,6 +1,6 @@
 # Handoff: make translation work offline
 
-> **Status: implemented in v2.1.** This is the historical brief. The
+> **Status: implemented in v3.0 (developed as 2.1.x).** This is the historical brief. The
 > shipped design is documented in `CLAUDE.md` → "Offline translation
 > (on-device)" and "Test lab"; read those, not this, for how it works now.
 

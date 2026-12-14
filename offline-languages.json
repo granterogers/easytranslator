@@ -1,0 +1,4 @@
+{
+  "comment": "Languages offered for on-device (offline) translation. Each language ships as two small Bergamot models (xx->en and en->xx); any other pair pivots through English. Order = build priority.",
+  "languages": ["bg", "es", "pt", "fr", "de", "it", "ru", "el", "tr", "hi"]
+}

@@ -1,0 +1,18 @@
+{
+  "name": "easytranslator",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Translate History PWA. The site itself has no build step for the app code; this file exists only for the vendored offline engine and the test lab.",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-site.mjs",
+    "serve": "node tests/serve.mjs",
+    "test": "node tests/run-local.mjs"
+  },
+  "dependencies": {
+    "@browsermt/bergamot-translator": "0.4.9"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0"
+  }
+}

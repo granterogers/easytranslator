@@ -622,7 +622,7 @@ Revisit only if real devices are seen killing the tab during model load.
   language shards, bg in every shard; fake-engine UI flows block on every
   profile, real-engine flows block on android/desktop-chrome/desktop-firefox
   and on iphone only if the engine initialized there — `tests/ci-real.mjs`)
-  → `report` → `deploy` (main only) → `live-smoke` (flows 1, 2, 8, 9
+  → `report` → `pages-artifact` → `deploy` (main only; upload and deploy are separate jobs so a failed deploy re-runs alone against one artifact, and only `deploy` holds the `pages` concurrency slot) → `live-smoke` (flows 1, 2, 8, 9
   against the live URL on desktop-chrome and iphone). Weekly schedule: test
   + live-smoke, no deploy.
 - **Metrics**: cold / warm / pivot are the engine's own timings

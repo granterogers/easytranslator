@@ -14,8 +14,11 @@ on:
 permissions:
   contents: read
 
+# Test runs of different branches may overlap; only the deploy step itself
+# is serialized (see the deploy job), so a long branch run never queues a
+# main deploy behind it.
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -256,17 +259,17 @@ jobs:
           path: thresholds-proposed.json
           retention-days: 7
 
-  deploy:
+  # Upload and deploy are separate jobs on purpose: deploy-pages looks the
+  # artifact up through the API, which can lag an upload made seconds earlier
+  # in the same job ("No artifacts named github-pages"), and re-running a
+  # job that both uploads and deploys leaves two github-pages artifacts
+  # ("Multiple artifacts named github-pages"). Split, a failed deploy is
+  # re-run on its own against the single artifact already uploaded.
+  pages-artifact:
     needs: [build, e2e]
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    timeout-minutes: 15
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -274,6 +277,21 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
+
+  deploy:
+    needs: [pages-artifact]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v4
 

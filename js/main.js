@@ -3,6 +3,7 @@ import * as api from './api.js';
 import { transliterateFor } from './transliterate.js';
 import { hasDictionary, translateWithDictionary } from './dictionary.js';
 import { APP_VERSION } from './version.js';
+import * as diag from './diag.js';
 
 // Translating fires on word boundaries (space/newline/punctuation) almost
 // immediately, so results update word-by-word as you type. Mid-word we
@@ -71,6 +72,10 @@ const el = {
   offlineSettings: $('offlineSettings'),
   offlinePackList: $('offlinePackList'),
   offlineUsage: $('offlineUsage'),
+  problemLogSummary: $('problemLogSummary'),
+  problemLogCopyBtn: $('problemLogCopyBtn'),
+  problemLogShareBtn: $('problemLogShareBtn'),
+  problemLogClearBtn: $('problemLogClearBtn'),
 };
 
 const LAST_TARGET_KEY = 'lt_last_target';
@@ -102,6 +107,7 @@ function activateTab(target) {
   el.viewTranslate.hidden = target !== 'translate';
   el.viewHistory.hidden = target !== 'history';
   el.viewSettings.hidden = target !== 'settings';
+  if (target === 'settings') renderProblemLogSummary();
   el.views.scrollTop = 0;
 }
 
@@ -208,6 +214,7 @@ function persistLanguageChoice() {
 // useful "recently used target" signal with a language that's barely a
 // meaningful signal at all.
 function onLangChange(changedCode) {
+  diag.log('language-change', { source: el.sourceLang.value, target: el.targetLang.value });
   persistLanguageChoice();
   recordRecentLanguages(changedCode);
   refreshLanguageOptions(languages); // re-sort with the freshly-updated recency ranks
@@ -762,6 +769,7 @@ function offlineCall(fn, fallback) {
     return fn(offline);
   } catch (err) {
     console.warn('[offline]', err);
+    diag.warn('offline-call-failed', { error: err });
     return fallback;
   }
 }
@@ -799,11 +807,16 @@ function loadOfflineModuleWhenIdle() {
         }, {
           getPair: () => ({ source: el.sourceLang.value, target: el.targetLang.value }),
           showToast,
+          showError,
+          hideError,
           onReady: notifyOfflinePairChange,
         });
         notifyOfflinePairChange();
       })
-      .catch((err) => console.warn('[offline] unavailable:', err && err.message));
+      .catch((err) => {
+        console.warn('[offline] unavailable:', err && err.message);
+        diag.error('offline-module-failed', { error: err });
+      });
   };
   if ('requestIdleCallback' in window) window.requestIdleCallback(load, { timeout: 2000 });
   else setTimeout(load, 300);
@@ -1058,6 +1071,7 @@ async function runTranslate() {
     if (token !== translateToken) return;
     // A newer on-device request replaced this one — that one will render.
     if (isBenignOfflineError(err)) return;
+    diag.warn('translate-failed', { source, target, chars: text.length, online: navigator.onLine, error: err });
     showError(err.message || 'Translation failed. Please try again.');
   } finally {
     if (token === translateToken) setBusy(false);
@@ -1221,6 +1235,44 @@ el.searchInput.addEventListener('input', () => {
 
 // ---------- Init ----------
 
+// ---------- Problem log (Settings) ----------
+//
+// Explicitly requested: a record of what happened on the phone, kept on the
+// device, that the user can hand over (Copy / Share) when something goes
+// wrong. See js/diag.js — no typed text or translations are ever in it.
+
+function renderProblemLogSummary() {
+  if (!el.problemLogSummary) return;
+  const c = diag.counts();
+  el.problemLogSummary.textContent = c.total
+    ? `${c.total} events${c.errors ? ` · ${c.errors} error${c.errors === 1 ? '' : 's'}` : ''}${c.warnings ? ` · ${c.warnings} warning${c.warnings === 1 ? '' : 's'}` : ''}. Kept on this phone only.`
+    : 'Nothing recorded yet. Kept on this phone only.';
+}
+
+function initProblemLog() {
+  if (!el.problemLogCopyBtn) return;
+  renderProblemLogSummary();
+  el.problemLogCopyBtn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(diag.exportText());
+      showToast('Problem log copied — paste it into a message');
+    } catch (_) {
+      showToast('Could not copy — try Share');
+    }
+  });
+  if (navigator.share) {
+    el.problemLogShareBtn.hidden = false;
+    el.problemLogShareBtn.addEventListener('click', () => {
+      navigator.share({ title: 'Translate app problem log', text: diag.exportText() }).catch(() => {});
+    });
+  }
+  el.problemLogClearBtn.addEventListener('click', () => {
+    diag.clear();
+    renderProblemLogSummary();
+    showToast('Problem log cleared');
+  });
+}
+
 function initVersionTag() {
   if (el.versionTag) el.versionTag.textContent = `v${APP_VERSION}`;
 }
@@ -1312,7 +1364,9 @@ function registerServiceWorker() {
 }
 
 async function init() {
+  diag.install();
   initVersionTag();
+  initProblemLog();
   initPhraseGapControl();
   initTheme();
 

@@ -80,6 +80,14 @@ a separate independent public translation API. Whichever one actually
 answers is remembered so it's tried first next time — there's no way to
 pin a specific one manually, it's fully automatic.
 
+## When something goes wrong
+
+Settings → **Problem log** keeps a record of what the app did and any
+errors (downloads, retries, freezes, the app being closed mid-download) —
+on your phone only, never sent anywhere, and without anything you typed.
+Tap **Copy** or **Share** and paste it into a message when reporting a
+problem.
+
 ## Speed and offline
 
 Once you've opened the app online once, it launches and works in airplane
@@ -92,9 +100,11 @@ by the fastest thing that can answer it:
    whether you're online or completely offline. This works for *any*
    language pair and keeps getting faster the more you use the app.
 2. **On-device translation, for brand-new text with no network.** Tap the
-   small download button beside the language row once per language (e.g.
-   "Bulgarian offline · 72 MB"); it fetches both directions (to and from
-   English) and shows a tick when done. From then on new text in that
+   small download button at the end of the language row once per language;
+   it fetches both directions (to and from English), one file at a time,
+   and shows a tick when done. A shaky connection is retried automatically;
+   if it still fails you're told why in plain words, what's downloaded is
+   kept, and the button turns into ↻ to pick up where it stopped. From then on new text in that
    language translates on your device: in Chrome/Edge through the
    browser's own built-in translator where available, everywhere else
    (iPhone Safari included) through a small open-source engine (Bergamot,

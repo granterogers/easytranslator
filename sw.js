@@ -15,7 +15,7 @@
 //
 // Keep APP_VERSION in sync with js/version.js (this file can't import it —
 // it runs as a classic worker script, not a module) — bump both on deploy.
-const APP_VERSION = '3.0.0';
+const APP_VERSION = '3.0.1';
 const CACHE_PREFIX = 'translate-history-v';
 const CACHE_NAME = `${CACHE_PREFIX}${APP_VERSION}`;
 const MODELS_CACHE = 'offline-models-v1';
@@ -30,10 +30,12 @@ const APP_SHELL = [
   './js/version.js',
   './js/transliterate.js',
   './js/dictionary.js',
+  './js/diag.js',
   './js/offline/index.js',
   './js/offline/storage.js',
   './js/offline/bergamot.js',
   './js/offline/native.js',
+  './js/offline/sha256.js',
   './manifest.webmanifest',
   './icons/icon-192.png', // also the apple-touch-icon
   './icons/icon-512.png',
@@ -101,6 +103,13 @@ self.addEventListener('fetch', (event) => {
   const rel = url.pathname.startsWith(base) ? url.pathname.slice(base.length) : null;
   if (rel !== null && (rel.startsWith('models/v1/') || rel.startsWith('vendor/bergamot/'))) {
     if (request.headers.has('range')) return; // leave Range requests to the browser
+    // An explicit download (js/offline/storage.js asks for `no-store`) goes
+    // straight to the network: it verifies and stores the file itself, and
+    // passing a 30 MB stream through this worker only adds a place for a
+    // dropped connection to fail differently (Safari reports it as a page
+    // error). Everything else — the engine loading installed files — is
+    // served from the cache here.
+    if (request.cache === 'no-store') return;
     event.respondWith(offlineAsset(request));
     return;
   }

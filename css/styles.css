@@ -142,12 +142,27 @@ button, input, select, textarea {
 .lang-row[hidden] { display: none; }
 
 .lang-row {
-  display: grid;
-  grid-template-columns: 1fr 48px 1fr;
+  /* flex, not a fixed grid: the offline download button (when shown) takes
+     its place at the end of this row instead of needing a row of its own */
+  position: relative;
+  display: flex;
   align-items: center;
   gap: 8px;
   margin: 0 0 16px;
 }
+
+.lang-row .lang-select {
+  flex: 1 1 0;
+  min-width: 0;
+  /* tighter than the 14px/34px default so a name like "Portuguese" still
+     fits on a phone when the download button shares the row */
+  padding: 0 26px 0 12px;
+  background-position: right 6px center;
+}
+
+/* While the download button shares the row, give the names a little more. */
+.lang-row:has(.offline-btn:not([hidden])) { gap: 6px; }
+.lang-row:has(.offline-btn:not([hidden])) .swap-btn { width: 40px; min-width: 40px; }
 
 .lang-select {
   appearance: none;
@@ -648,14 +663,11 @@ button, input, select, textarea {
 
 /* ---------- Offline (on-device) translation ---------- */
 
-.lang-toggle-row { position: relative; }
-
 .offline-btn {
-  position: absolute;
-  top: -1px;
-  right: 0;
-  width: 30px;
-  height: 30px;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  margin-left: -2px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -669,27 +681,38 @@ button, input, select, textarea {
 }
 
 .offline-btn[hidden] { display: none; }
-.offline-btn svg { width: 18px; height: 18px; fill: var(--text-dim); display: none; }
+.offline-btn svg { width: 20px; height: 20px; fill: var(--text-dim); display: none; }
 .offline-btn[data-state="downloadable"] .offline-icon-download,
 .offline-btn[data-state="redownload"] .offline-icon-download,
 .offline-btn[data-state="native-downloadable"] .offline-icon-download,
 .offline-btn[data-state="downloading"] .offline-icon-download { display: block; }
 .offline-btn[data-state="downloading"] svg { fill: var(--accent); }
 .offline-btn.is-tick .offline-icon-tick { display: block; fill: var(--accent); }
-.offline-btn[data-state="unsupported-device"] .offline-icon-retry { display: block; }
+.offline-btn[data-state="unsupported-device"] .offline-icon-retry,
+.offline-btn[data-state="resumable"] .offline-icon-retry { display: block; fill: var(--accent); }
 .offline-btn:active svg { fill: var(--accent); }
 
+/* One short line in the language row's bottom margin, so it costs no
+   height: only while downloading or after a stop. */
 .offline-label {
   position: absolute;
-  top: 6px;
-  right: 38px;
+  top: calc(100% + 1px);
+  right: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 12px;
+  line-height: 14px;
   color: var(--text-dim);
   white-space: nowrap;
   pointer-events: none;
 }
 
 .offline-label[hidden] { display: none; }
+
+.problem-log-summary { margin: 4px 0 8px; font-size: 13px; color: var(--text-dim); }
+.problem-log-actions { display: flex; gap: 16px; }
+.problem-log-actions [hidden] { display: none; }
 
 .offline-sheet {
   position: fixed;

@@ -143,13 +143,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: site-fake
-      - name: UI flows on the fake engine — update (10), failures (11), dictation guard
+      - name: UI flows on the fake engine — update (10), failures (11), download resilience, dictation guard
         env:
           ENGINE: fake
           SITE_DIR: _site_fake
           OUTPUT_DIR: out-fake
           REPORT_DIR: report-fake
-        run: npx playwright test tests/e2e/update.spec.mjs tests/e2e/failures.spec.mjs tests/regression_no_writes.js
+        run: npx playwright test tests/e2e/update.spec.mjs tests/e2e/failures.spec.mjs tests/e2e/download-resilience.spec.mjs tests/regression_no_writes.js
       - name: UI flows 1–9 on the fake engine (iphone)
         if: matrix.profile == 'iphone'
         env:

@@ -20,6 +20,8 @@
 //     never finished (the page died mid-load) mark the route unsupported on
 //     this device until the user taps "Try again".
 
+import * as diag from '../diag.js';
+
 const COLD_TIMEOUT_MS = 20000;
 const WARM_TIMEOUT_MS = 4000;
 const DELETE_TIMEOUT_MS = 2000;
@@ -78,9 +80,15 @@ function recordTiming(kind, ms, route) {
 function readMarker() {
   try { return JSON.parse(localStorage.getItem(LOADING_KEY) || 'null'); } catch (_) { return null; }
 }
+let reportedUnsupported = false;
 export function isUnsupportedOnDevice(routeKey) {
   const m = readMarker();
-  return Boolean(m && m.pair === routeKey && m.attempts >= 2);
+  const unsupported = Boolean(m && m.pair === routeKey && m.attempts >= 2);
+  if (unsupported && !reportedUnsupported) {
+    reportedUnsupported = true;
+    diag.error('engine-stopped-loading-twice', { route: routeKey, hint: 'The app closed twice while loading this model (often memory). Showing "Try again".' });
+  }
+  return unsupported;
 }
 export function resetCrashMarker() {
   localStorage.removeItem(LOADING_KEY);
@@ -106,6 +114,7 @@ export function isRouteFailed(key) { return failedRoutes.has(key); }
 export function clearRouteFailure(key) { failedRoutes.delete(key); }
 export function isWarm(from, to) { return Boolean(current && current.warm && current.key === routeKey(from, to)); }
 export function isLoading() { return loadingNow; }
+export function hasTranslator() { return Boolean(current); }
 
 async function disposeCurrent() {
   const old = current;
@@ -182,22 +191,32 @@ async function runOnEngine({ text, from, to, pairKeys, getRegistry, kind }) {
   });
   session.engine.setErrorHandler((err) => rejectOnError(new OfflineEngineError(`Offline engine stopped: ${(err && err.message) || err}`)));
 
-  if (cold) { markLoading(key); loadingNow = true; }
+  if (cold) {
+    markLoading(key);
+    loadingNow = true;
+    diag.log('engine-load-start', { route: key, kind });
+    diag.beginInflight('model-load', { route: key });
+  }
   try {
     const out = await Promise.race([session.engine.translate(text, from, to), failure]);
-    if (cold) { clearLoading(key); session.warm = true; }
+    if (cold) {
+      clearLoading(key);
+      session.warm = true;
+      diag.log('engine-load-done', { route: key, ms: Math.round(performance.now() - started) });
+    }
     recordTiming(cold ? 'cold' : (from !== 'en' && to !== 'en' ? 'pivot' : kind), performance.now() - started, key);
     return out;
   } catch (err) {
     if (session.engine.isBenign && session.engine.isBenign(err)) throw new OfflineSuperseded();
     // Timeout or crash: tear it down, never try this route again this session.
+    diag.error('engine-failed', { route: key, cold, ms: Math.round(performance.now() - started), error: err });
     failedRoutes.add(key);
     if (current === session) await disposeCurrent();
     throw err instanceof OfflineEngineError ? err : new OfflineEngineError((err && err.message) || 'Offline engine error');
   } finally {
     clearTimeout(timer);
     session.engine.setErrorHandler(null);
-    if (cold) loadingNow = false;
+    if (cold) { loadingNow = false; diag.endInflight('model-load'); }
   }
 }
 

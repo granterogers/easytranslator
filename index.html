@@ -45,16 +45,6 @@
         <button id="langToggleBtn" class="lang-toggle-btn" type="button" aria-expanded="true" aria-controls="langRow" aria-label="Hide language selectors">
           <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z"/></svg>
         </button>
-        <!-- Offline (on-device) download for the current pair. Icon-only, like
-             #clearInputBtn / #copyResultBtn; shown only when there's something
-             to download, a re-download is needed, or "Try again". The small
-             label appears only while downloading. See js/offline/index.js. -->
-        <span id="offlineLabel" class="offline-label" data-testid="offline-label" hidden></span>
-        <button id="offlineBtn" class="offline-btn" type="button" data-testid="offline-download" aria-label="Download for offline use" hidden>
-          <svg class="offline-icon-download" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4h2v8.2l2.6-2.6L17 11l-5 5-5-5 1.4-1.4 2.6 2.6V4zM5 18h14v2H5v-2z"/></svg>
-          <svg class="offline-icon-tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.2l-3.5-3.5L4 14.2l5 5 11-11-1.4-1.4z"/></svg>
-          <svg class="offline-icon-retry" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.74 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
-        </button>
       </div>
 
       <div class="lang-row" id="langRow">
@@ -63,6 +53,18 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h11l-3-3 1.4-1.4L21.8 8l-5.4 5.4L15 12l3-3H7V7zm10 10H6l3 3-1.4 1.4L2.2 16l5.4-5.4L9 12l-3 3h11v2z"/></svg>
         </button>
         <select id="targetLang" class="lang-select" aria-label="Target language"></select>
+        <!-- Offline (on-device) download for the current pair, right beside
+             the language it's for — no row of its own. Icon-only, like
+             #clearInputBtn / #copyResultBtn; shown only when there's something
+             to download or resume, or "Try again". The one-line label sits in
+             the row's bottom margin and appears only while downloading or
+             after a stop, so it costs no height. See js/offline/index.js. -->
+        <button id="offlineBtn" class="offline-btn" type="button" data-testid="offline-download" aria-label="Download for offline use" hidden>
+          <svg class="offline-icon-download" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4h2v8.2l2.6-2.6L17 11l-5 5-5-5 1.4-1.4 2.6 2.6V4zM5 18h14v2H5v-2z"/></svg>
+          <svg class="offline-icon-tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.2l-3.5-3.5L4 14.2l5 5 11-11-1.4-1.4z"/></svg>
+          <svg class="offline-icon-retry" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.74 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+        </button>
+        <span id="offlineLabel" class="offline-label" data-testid="offline-label" hidden></span>
       </div>
 
       <div class="field-block">
@@ -149,6 +151,19 @@
         <label class="settings-label">Offline languages</label>
         <ul id="offlinePackList" class="offline-pack-list" data-testid="offline-pack-list"></ul>
         <p id="offlineUsage" class="offline-usage" data-testid="offline-usage"></p>
+      </div>
+
+      <!-- Explicitly requested: a record of what the app did and what went
+           wrong, kept on this device only, to hand over when reporting a
+           problem. No typed text or translations are in it. See js/diag.js. -->
+      <div class="settings-section" id="problemLog" data-testid="problem-log">
+        <label class="settings-label">Problem log</label>
+        <p id="problemLogSummary" class="problem-log-summary" data-testid="problem-log-summary"></p>
+        <div class="problem-log-actions">
+          <button id="problemLogCopyBtn" class="text-btn" type="button" data-testid="problem-log-copy">Copy</button>
+          <button id="problemLogShareBtn" class="text-btn" type="button" data-testid="problem-log-share" hidden>Share</button>
+          <button id="problemLogClearBtn" class="text-btn" type="button" data-testid="problem-log-clear">Clear</button>
+        </div>
       </div>
 
       <p class="version-tag" id="versionTag"></p>

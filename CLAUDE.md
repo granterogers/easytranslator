@@ -494,16 +494,55 @@ again", which resets the marker. This is what keeps an old/low-memory phone
 from crash-looping.
 
 **Downloads are opt-in**, one tap per language on `#offlineBtn`
-(`data-testid="offline-download"`), fetching xx→en and en→xx in parallel,
-reading each stream for progress, checking SHA-256 against the registry,
-`cache.put(url, new Response(blob, {headers}))`. The pack is recorded in
-`lt_offline_packs` (`{code: {bytes, variant, modelVersion, files,
-registryEntries, downloadedAt, lastUsed}}`) only after every file
-succeeded; partial files are deleted on failure. Vendor files are stored
-with their original response headers, so the `.wasm` keeps
-`application/wasm` (instantiateStreaming refuses anything else).
-`lastUsed` is written at most once a minute; `reconcile()` at startup drops
-records whose files are gone.
+(`data-testid="offline-download"`), which sits **in `#langRow`, right after
+the target dropdown** — explicitly requested, so it never costs a row of its
+own; its one-line status (`#offlineLabel`: "Downloading Portuguese · 45% of
+70 MB", "Portuguese stopped at 60% · tap ↻ to resume", "Try again") sits in
+the row's bottom margin. Both directions (xx→en, en→xx) per language.
+
+**How a download works — rebuilt after a real iPhone report** ("error
+downloading Portuguese, then the app totally froze"; the server files were
+verified fine, so it was the device). The first version fetched every file
+at once, held each ~32 MB model in memory three times to hash it (≈200 MB
+spike on top of a loaded engine's ~500 MB), gave up on the first network
+hiccup, deleted everything, and showed one generic toast whatever the
+cause. Now (`downloadPack()` in `js/offline/storage.js`):
+- **One file at a time, streamed straight into Cache Storage** while an
+  incremental SHA-256 (`js/offline/sha256.js` — WebCrypto can only hash a
+  whole buffer) checks it; size and hash are verified after `cache.put`,
+  and a bad file is deleted again. Memory stays flat. If a browser can't
+  `cache.put` a streamed body it falls back to buffering ONE file
+  (`download-buffered-mode` in the log). Smallest files first.
+- **The loaded engine is unloaded before a download starts**, and
+  `prewarm()` refuses to load one while a download runs.
+- **Retries per file**: up to 4 attempts (backoff 1.5 s / 4 s / 10 s) for a
+  dropped connection, a stall (no bytes for 30 s), HTTP 5xx/408/429, or one
+  damaged copy; waits up to 45 s for `navigator.onLine` first. A 404 is not
+  retried. A failure partway through a file counts as a network drop
+  whatever the browser calls it (Firefox: bare `NS_ERROR_FAILURE`).
+- **Resume**: every verified file is recorded in `lt_offline_partial`
+  (`{code, files, loaded, total, at}`); a failure keeps them, the button
+  goes to state `resumable` (retry icon), and the next tap fetches only
+  what's missing. Starting another language discards the old partial;
+  `reconcile()` drops one older than 7 days; out of space discards it.
+- **Errors say what happened**: failures are `DownloadError`s with a
+  `kind` (offline / network / stalled / http / integrity / storage /
+  unavailable / busy) and `describeDownloadError()` in `js/offline/index.js`
+  turns them into a sentence in `#errorBanner` — e.g. "the connection kept
+  dropping (tried 4 times)… 60% is saved — tap ↻…", or "a file is missing
+  on the server (error 404). This is a problem with the app, not your
+  connection." Never the old one-size-fits-all toast.
+- `sw.js` lets these downloads (`cache: 'no-store'`) bypass the service
+  worker entirely: a 30 MB stream through the worker only added a place to
+  fail (Safari reports a dropped one as a page error).
+The pack is recorded in `lt_offline_packs` (`{code: {bytes, variant,
+modelVersion, files, registryEntries, downloadedAt, lastUsed}}`) only after
+every file is in. Vendor files are stored with their original response
+headers, so the `.wasm` keeps `application/wasm` (instantiateStreaming
+refuses anything else). `lastUsed` is written at most once a minute;
+`reconcile()` at startup drops records whose files are gone. A catalogue
+that failed to load (app opened with no signal) is retried on the next
+status check and on the `online` event — it isn't remembered as missing.
 
 **Storage budget**: `min(400 MB, 50% × (quota − usage + our bytes))`, or
 400 MB when `navigator.storage.estimate()` is missing. Over budget opens the
@@ -556,8 +595,8 @@ only with `?test=1`.
 `/vendor/bergamot/*` are cache-first from `offline-models-v1` — a name
 deliberately **outside** `CACHE_PREFIX`, so a version bump's cleanup never
 deletes downloaded packs — and a miss goes to the network **without**
-storing (only an explicit download stores). Range requests are never
-intercepted. `models/registry.json` is network-first with a cached
+storing (only an explicit download stores). Range requests and the
+download's own `cache: 'no-store'` requests are never intercepted. `models/registry.json` is network-first with a cached
 fallback; a 404 catalogue just means offline is unavailable, no error. The
 `controllerchange` reload is deferred while a download or first model load
 runs (`offline.isBusy()`), 2 minutes at most.
@@ -592,6 +631,34 @@ crashes, and neither alternative (tiny everywhere: less accuracy, still over
 for pivots; no pivots on mobile: loses a feature) meets the ceilings either.
 Revisit only if real devices are seen killing the tab during model load.
 
+## Problem log (js/diag.js)
+
+- Explicitly requested ("I hope you're keeping a log of what I'm doing on
+  the app, errors, that kind of thing"). `js/diag.js` keeps the newest 400
+  events in `localStorage.lt_diag_log`, **on the device only** — this app
+  has no backend, and nothing is sent anywhere. Settings → **Problem log**
+  shows counts and has Copy / Share (Share only where `navigator.share`
+  exists) / Clear, so the user can paste it into a message.
+- **Never logs what the user typed or the translations** — lengths,
+  language codes, states, timings, error names/messages only. The
+  download-resilience test asserts typed text isn't in it.
+- Records: app start (version, standalone, online, screen, device memory,
+  storage estimate), language changes, translation failures, every
+  download step (tap, start, 25% milestones, retries, resume, done, failed
+  with `kind`), engine loads/failures, the crash marker tripping, uncaught
+  errors and unhandled rejections, online/offline, visibility.
+- **Freeze detector**: a 1 s heartbeat; if it fires ≥ 2.5 s late while
+  visible, `app-stalled` is logged with the gap (and JS heap where the
+  browser exposes it).
+- **"Died in the middle of something"**: `beginInflight(what)` /
+  `endInflight(what)` (`lt_diag_inflight`, keyed so a download and a model
+  load can overlap) around downloads and model loads; still set at the next
+  launch → `previous-session-ended-unexpectedly` (on iOS that's usually the
+  tab killed for memory).
+- Writes are batched (~0.4 s; errors immediately, and on `pagehide`), so
+  tests must poll for an event rather than read straight after it.
+- `js/diag.js` and `js/offline/sha256.js` are in `sw.js`'s `APP_SHELL`.
+
 ## Test lab (tests/, .github/workflows/pages.yml)
 
 - `npm test` (`tests/run-local.mjs`) runs the local suite: fake-engine flows
@@ -602,7 +669,15 @@ Revisit only if real devices are seen killing the tab during model load.
   the real part; `LOCAL_PROFILES=chromium` narrows browsers;
   `PHRASE_IDS=a,b` narrows phrases while debugging (CI always runs all).
 - `tests/serve.mjs` mimics Pages under `/easytranslator/` with explicit
-  content types (`.wasm` → `application/wasm`). Providers are always mocked
+  content types (`.wasm` → `application/wasm`). `setFaults([{match, mode,
+  status, times}])` injects download failures at the server (works in every
+  browser, unlike routes): `drop` sends half a file then cuts the
+  connection, `status` answers with an HTTP error.
+  `tests/e2e/download-resilience.spec.mjs` uses it: button placement, a
+  drop retried silently, a drop that never clears (plain-language banner,
+  progress kept, app still usable, problem log has it, one tap resumes and
+  fetches only the missing file), a 404 (not retried, "problem with the
+  app"), and no connection at all. Providers are always mocked
   (`mockProviders()` in `tests/helpers.mjs`), except in the non-blocking
   `e2e-live-providers` job.
 - **WebKit and Firefox under Playwright can't use `context.setOffline()`
@@ -708,7 +783,8 @@ Revisit only if real devices are seen killing the tab during model load.
   It holds the theme toggle, the dictation pause-threshold slider
   (`#phraseGapInput` — see Language defaults above), the "Offline
   languages" list (explicitly requested — see Offline translation below),
-  and the version tag (see Versioning above). Keep it minimal — this isn't an invitation to
+  the "Problem log" (explicitly requested — see Problem log above), and the
+  version tag (see Versioning above). Keep it minimal — this isn't an invitation to
   start accumulating every future preference into a sprawling
   Settings page just because the destination now exists.
 - Light/dark theme (`applyTheme()`/`initTheme()` in `js/main.js`,

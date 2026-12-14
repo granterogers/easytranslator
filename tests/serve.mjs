@@ -6,7 +6,7 @@
 //   node tests/serve.mjs [rootDir=_site] [port=8080]
 //
 // Also importable: `startServer({ root, port, control })` returns
-// { url, port, close, setRoot, setModelDelay, stats, resetStats }.
+// { url, port, close, setRoot, setModelDelay, setFaults, stats, resetStats }.
 // With `control: true`, tests can also flip it over HTTP at /__control
 // (?root=…&modelDelayMs=…&reset=1) — never enabled from the CLI.
 import http from 'node:http';
@@ -25,7 +25,7 @@ const TYPES = {
 };
 
 export function startServer({ root = '_site', port = 8080, log = false, control = false, upstream = null } = {}) {
-  const state = { root: path.resolve(root), modelDelayMs: 0, hits: new Map(), unreachable: false };
+  const state = { root: path.resolve(root), modelDelayMs: 0, hits: new Map(), unreachable: false, faults: [] };
   const count = (p) => state.hits.set(p, (state.hits.get(p) || 0) + 1);
 
   const server = http.createServer(async (req, res) => {
@@ -52,6 +52,25 @@ export function startServer({ root = '_site', port = 8080, log = false, control 
     try { st = statSync(file); } catch { st = null; }
     if (!st || !st.isFile()) { if (log) console.log('404', url.pathname); res.writeHead(404, { 'Content-Type': 'text/plain' }); return res.end('Not found'); }
     if (state.modelDelayMs && rel.startsWith('models/v1/')) await new Promise((r) => setTimeout(r, state.modelDelayMs));
+    // Injected faults (download-resilience tests): the first rule whose
+    // `match` is in the path and still has `times` left fires.
+    //   drop   — send the headers and half the file, then cut the connection
+    //            (a phone losing signal mid-download)
+    //   status — answer with that HTTP status instead of the file
+    const fault = state.faults.find((f) => rel.includes(f.match) && f.times > 0);
+    if (fault) {
+      fault.times -= 1;
+      if (fault.mode === 'status') {
+        res.writeHead(fault.status || 503, { 'Content-Type': 'text/plain' });
+        return res.end('Injected fault');
+      }
+      res.writeHead(200, { 'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Content-Length': st.size });
+      const half = Math.max(1, Math.floor(st.size / 2));
+      const stream = createReadStream(file, { start: 0, end: half - 1 });
+      stream.on('data', (chunk) => res.write(chunk));
+      stream.on('end', () => setTimeout(() => req.socket.destroy(), 50));
+      return;
+    }
     res.writeHead(200, {
       'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream',
       'Content-Length': st.size,
@@ -72,6 +91,7 @@ export function startServer({ root = '_site', port = 8080, log = false, control 
         setModelDelay: (ms) => { state.modelDelayMs = ms; },
         stats: () => Object.fromEntries(state.hits),
         resetStats: () => state.hits.clear(),
+        setFaults: (faults) => { state.faults = (faults || []).map((f) => ({ times: Infinity, ...f })); },
         setUnreachable: (flag) => {
           state.unreachable = Boolean(flag);
           if (flag && server.closeAllConnections) server.closeAllConnections();

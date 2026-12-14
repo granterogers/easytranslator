@@ -11,6 +11,7 @@
 import * as storage from './storage.js';
 import * as bergamot from './bergamot.js';
 import * as native from './native.js';
+import * as diag from '../diag.js';
 
 export { OfflineSuperseded } from './bergamot.js';
 
@@ -41,6 +42,21 @@ export async function init({ languageName } = {}) {
   ]);
   catalogue = cat;
   droppedThisSession = new Set(dropped);
+  if (dropped.length) diag.warn('offline-packs-evicted', { codes: dropped });
+  const packs = Object.keys(storage.getPacks());
+  const partial = storage.getPartial();
+  diag.log('offline-init', {
+    catalogue: Boolean(cat), installed: packs, nativeApi: native.isSupported(),
+    partial: partial ? { code: partial.code, files: partial.files.length } : undefined,
+  });
+  // Started with no signal: the catalogue (and so the download button)
+  // comes back as soon as the connection does.
+  window.addEventListener('online', () => { refreshUi(); renderSettings(); });
+}
+
+async function ensureCatalogue() {
+  if (!catalogue) catalogue = await storage.loadCatalogue();
+  return catalogue;
 }
 
 // ---------- Routing ----------
@@ -125,7 +141,9 @@ export async function translateOnDevice({ text, source, target }) {
 
 export function prewarm(source, target) {
   try {
-    if (source === 'auto') return Promise.resolve(false);
+    // Never load a model while a download runs: on a phone that's the
+    // memory spike the download path now goes out of its way to avoid.
+    if (source === 'auto' || downloading) return Promise.resolve(false);
     if (native.isReady(source, target)) return Promise.resolve(true);
     const route = routeFor(source, target);
     if (!bergamotReady(route)) return Promise.resolve(false);
@@ -154,6 +172,7 @@ export async function offlineStatus(source, target) {
     }
   }
   const route = routeFor(source, target);
+  if (route) await ensureCatalogue();
   if (!route || !catalogue || !route.codes.every(catalogueHas)) return { state: 'unavailable' };
   const key = bergamot.routeKey(route.from, route.to);
   if (bergamot.isUnsupportedOnDevice(key)) return { state: 'unsupported-device', codes: route.codes, route: key };
@@ -161,6 +180,11 @@ export async function offlineStatus(source, target) {
   const missing = route.codes.find((c) => !storage.isInstalled(c));
   if (missing) {
     const bytes = storage.catalogueLanguages(catalogue)[missing].bytes;
+    const partial = storage.getPartial();
+    if (partial && partial.code === missing) {
+      const pct = partial.total ? Math.floor((partial.loaded / partial.total) * 100) : 0;
+      return { state: 'resumable', code: missing, bytes, pct, codes: route.codes };
+    }
     return { state: droppedThisSession.has(missing) ? 'redownload' : 'downloadable', code: missing, bytes, codes: route.codes };
   }
   if (bergamot.isRouteFailed(key)) return { state: 'failed', codes: route.codes };
@@ -174,17 +198,68 @@ export function isBusy() {
 // ---------- Download / remove ----------
 
 export async function downloadLanguage(code, onProgress = () => {}) {
-  if (downloading) throw new Error('Another download is in progress');
+  if (downloading) throw new storage.DownloadError('busy', 'Another download is in progress');
   downloading = { code, loaded: 0, total: 0 };
+  const started = Date.now();
+  let milestone = 0;
+  diag.log('download-start', { code, online: navigator.onLine, engineLoaded: bergamot.hasTranslator() });
+  diag.beginInflight('download', { code });
   try {
+    // A loaded engine holds hundreds of MB; free it before pulling ~70 MB
+    // through the network on a phone. Pre-warm reloads it afterwards.
+    if (bergamot.hasTranslator()) {
+      await bergamot.unload();
+      diag.log('engine-unloaded-for-download');
+    }
     const pack = await storage.downloadPack(code, (p) => {
       downloading = { code, ...p };
+      const pct = p.total ? Math.floor((p.loaded / p.total) * 100) : 0;
+      if (pct >= milestone + 25) { milestone = pct - (pct % 25); diag.log('download-progress', { code, pct }); }
       onProgress(p);
-    });
+    }, { log: (event, detail, level = 'info') => diag.log(event, { code, ...detail }, level) });
     droppedThisSession.delete(code);
+    diag.log('download-done', { code, MB: Math.round(pack.bytes / 1048576), seconds: Math.round((Date.now() - started) / 1000) });
     return pack;
+  } catch (err) {
+    diag.error('download-failed', {
+      code, kind: err.kind, status: err.status, attempts: err.attempts,
+      pct: err.total ? Math.floor((err.loaded / err.total) * 100) : undefined,
+      seconds: Math.round((Date.now() - started) / 1000), online: navigator.onLine, error: err,
+    });
+    throw err;
   } finally {
     downloading = null;
+    diag.endInflight('download');
+  }
+}
+
+// What went wrong, in words a person can act on. `err` is a DownloadError
+// (storage.js) or anything else that escaped.
+export function describeDownloadError(err, code) {
+  const name = getLanguageName(code);
+  const pct = err && err.total ? Math.floor((err.loaded / err.total) * 100) : 0;
+  const saved = pct > 0 ? ` ${pct}% is saved — tap ↻ next to the languages to pick up where it stopped.` : ' Tap ↻ next to the languages to try again.';
+  switch (err && err.kind) {
+    case 'offline':
+      return `${name} didn't download: this phone is offline.${saved.replace('tap ↻', "when you're connected, tap ↻")}`;
+    case 'network':
+      return `${name} didn't download: the connection kept dropping (tried ${err.attempts || 'several'} times). Wi-Fi is more reliable for large downloads.${saved}`;
+    case 'stalled':
+      return `${name} didn't download: no data arrived for 30 seconds, so the connection is too slow or unstable right now.${saved}`;
+    case 'http':
+      return err.status >= 500 || err.status === 429
+        ? `${name} didn't download: the server had a problem (error ${err.status}). Try again in a few minutes.${pct > 0 ? ` ${pct}% is saved.` : ''}`
+        : `${name} didn't download: a file is missing on the server (error ${err.status}). This is a problem with the app, not your connection.`;
+    case 'integrity':
+      return `${name} didn't download: a file arrived damaged twice. Some Wi-Fi networks (hotels, sign-in pages) interfere with large downloads — try another network.${saved}`;
+    case 'storage':
+      return `${name} can't be saved: this browser isn't letting the app store files (is it a private window?).`;
+    case 'unavailable':
+      return `${name} isn't available for offline use right now${navigator.onLine === false ? ' — this phone is offline' : ''}.`;
+    case 'busy':
+      return 'Another language is still downloading — wait for it to finish.';
+    default:
+      return `${name} didn't download: ${(err && err.message) || 'an unexpected error'}. Settings → Problem log has the details.${pct > 0 ? ` ${pct}% is saved.` : ''}`;
   }
 }
 
@@ -252,7 +327,7 @@ function renderButton(status) {
   if (ui.tickTimer && status.state === 'ready') return; // let the tick finish
   button.dataset.state = status.state;
   const name = status.code ? getLanguageName(status.code) : '';
-  const show = ['downloadable', 'redownload', 'native-downloadable', 'downloading', 'unsupported-device'].includes(status.state);
+  const show = ['downloadable', 'redownload', 'resumable', 'native-downloadable', 'downloading', 'unsupported-device'].includes(status.state);
   button.hidden = !show;
   label.hidden = true;
   button.classList.remove('is-tick');
@@ -262,11 +337,15 @@ function renderButton(status) {
     const pct = status.total ? Math.round((status.loaded / status.total) * 100) : 0;
     button.style.setProperty('--progress', `${pct}%`);
     button.setAttribute('aria-label', `Downloading ${name} for offline use, ${pct}%`);
-    label.textContent = `${name} offline · ${fmtMB(status.total)}`;
+    label.textContent = `Downloading ${name} · ${pct}% of ${fmtMB(status.total)}`;
     label.hidden = false;
   } else if (status.state === 'unsupported-device') {
     button.setAttribute('aria-label', 'Offline translation stopped loading on this device. Try again');
     label.textContent = 'Try again';
+    label.hidden = false;
+  } else if (status.state === 'resumable') {
+    button.setAttribute('aria-label', `Resume downloading ${name} for offline use (${status.pct}% done)`);
+    label.textContent = `${name} stopped at ${status.pct}% · tap ↻ to resume`;
     label.hidden = false;
   } else if (status.state === 'native-downloadable') {
     button.setAttribute('aria-label', 'Download this language pair for offline use');
@@ -315,7 +394,9 @@ function onButtonClick() {
     ui.hooks.onReady();
     return;
   }
-  if (state === 'downloadable' || state === 'redownload') {
+  if (state === 'downloadable' || state === 'redownload' || state === 'resumable') {
+    diag.log('download-tap', { state, source, target });
+    ui.hooks.hideError && ui.hooks.hideError();
     offlineStatus(source, target).then((s) => s.code && startDownload(s.code));
   }
 }
@@ -332,6 +413,11 @@ function currentCodes() {
 }
 
 async function startDownload(code, { quotaFailed = false } = {}) {
+  if (navigator.onLine === false) {
+    diag.warn('download-refused-offline', { code });
+    ui.hooks.showError(describeDownloadError({ kind: 'offline' }, code));
+    return;
+  }
   const bytes = storage.catalogueLanguages(catalogue)[code].bytes;
   const plan = await storage.planRoom(bytes, currentCodes());
   if (!plan.fits || quotaFailed || isIosSafariTab()) {
@@ -345,7 +431,12 @@ async function runDownload(code, removeCodes) {
   try {
     for (const c of removeCodes) await removeLanguage(c);
     renderSettings();
-    const p = downloadLanguage(code, () => refreshUi());
+    // Progress can arrive hundreds of times a second; repaint at most ~5x.
+    let lastPaint = 0;
+    const p = downloadLanguage(code, () => {
+      const now = performance.now();
+      if (now - lastPaint > 200) { lastPaint = now; refreshUi(); }
+    });
     refreshUi();
     await p;
     showTick();
@@ -355,7 +446,7 @@ async function runDownload(code, removeCodes) {
     refreshUi();
     renderSettings();
     if (err && err.name === 'QuotaError') startDownload(code, { quotaFailed: true });
-    else ui.hooks.showToast('Download failed — check your connection and try again');
+    else if (!(err && err.kind === 'cancelled')) ui.hooks.showError(describeDownloadError(err, code));
   }
 }
 

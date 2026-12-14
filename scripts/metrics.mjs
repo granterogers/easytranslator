@@ -104,7 +104,7 @@ if (cmd === 'summary') {
     if (r.roundTripChrF != null && minChrF != null && r.roundTripChrF < minChrF) problems.push(`${r.profile}/${r.lang}: round-trip chrF ${r.roundTripChrF} < ${minChrF}`);
   }
   if ((t.unmetCeilings || []).length) {
-    out(`#### Unmet ceilings (open decision, see CLAUDE.md)\n\n${t.unmetCeilings.map((u) => `- ${u.profile}/${u.lang}: ${u.metric} observed ${u.observed} > ceiling ${u.ceiling}`).join('\n')}\n`);
+    out(`#### Unmet ceilings (accepted, see CLAUDE.md "Memory")\n\n${t.unmetCeilings.map((u) => `- ${u.profile}/${u.lang}: ${u.metric} observed ${u.observed} > ceiling ${u.ceiling}`).join('\n')}\n`);
   }
   if (problems.length) {
     out(`#### Threshold failures\n\n${problems.map((p) => `- ${p}`).join('\n')}\n`);

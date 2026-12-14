@@ -574,7 +574,7 @@ base-memory then tiny, and if the site would exceed 900 MB it switches the
 largest languages to tiny first. **Model files are never committed** — the
 build fetches them on Actions every run.
 
-**Memory — measured, and an open decision.** Bergamot 0.4.9's worker
+**Memory — measured, and decided.** Bergamot 0.4.9's worker
 hard-codes `workspace: 128` and grows its WASM heap to ~440–520 MB, and it
 can't be configured without modifying the vendored files (not allowed). On
 the CI runners (Chromium, renderer RSS via CDP + `/proc`) one base-memory
@@ -586,8 +586,11 @@ recorded under `unmetCeilings` in `tests/thresholds.json` (reported on every
 run) rather than silently capped or dropped. Memory does go back down on
 pair changes (after five switches it stays within 20% of the first load,
 which IS enforced), and the crash marker is the backstop if a device kills
-the tab for memory. Options if this needs to change: tiny everywhere
-(less accuracy, still over for pivots), or no pivots on mobile.
+the tab for memory. **Decision (v2.1.5, owner): keep base-memory models and
+pivots as they are** — the priority order is speed, then accuracy, then no
+crashes, and neither alternative (tiny everywhere: less accuracy, still over
+for pivots; no pivots on mobile: loses a feature) meets the ceilings either.
+Revisit only if real devices are seen killing the tab during model load.
 
 ## Test lab (tests/, .github/workflows/pages.yml)
 

@@ -550,7 +550,9 @@ function makeFakeEngineFactory(spec = {}) {
         if (spec.warmMs) await new Promise((r) => setTimeout(r, spec.warmMs));
         const letters = scriptFor(to);
         const mapped = letters
-          ? text.replace(/[a-z]/gi, (ch) => letters[(ch.toLowerCase().charCodeAt(0) - 97) % letters.length])
+          ? text.replace(/[a-z]|[^\x00-\x7f\s\p{P}\p{S}\p{N}]/giu, (ch) => (/[a-z]/i.test(ch)
+            ? letters[(ch.toLowerCase().charCodeAt(0) - 97) % letters.length]
+            : letters[(ch.charCodeAt(0) * 3 + 1) % letters.length]))
           : `[${to}] ${text.replace(/[^\x00-\x7f]/g, (ch) => String.fromCharCode(97 + (ch.charCodeAt(0) % 26)))}`;
         return mapped;
       },

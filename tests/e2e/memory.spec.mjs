@@ -82,7 +82,12 @@ test('memory — one pair at a time, back within 20% after 5 switches', async ({
       await settle(page);
       pivot = await rendererRssMB(browser);
     }
-    const metrics = { profile: PROFILE, lang: a, baselineMB: baseline, firstLoadMB: first, afterSwitchesMB: afterSwitches, pivotMB: pivot };
+    // Totals are the whole renderer (page + engine worker); the engine*
+    // numbers are what loading translation adds on top of the open app.
+    const metrics = {
+      profile: PROFILE, lang: a, baselineMB: baseline, firstLoadMB: first, afterSwitchesMB: afterSwitches, pivotMB: pivot,
+      engineFirstMB: first - baseline, enginePivotMB: pivot === null ? null : pivot - baseline,
+    };
     saveMetrics(`memory-${PROFILE}-${a}`, metrics);
     test.info().annotations.push({ type: 'memory', description: JSON.stringify(metrics) });
     expect(afterSwitches, `renderer RSS after 5 switches (${afterSwitches} MB) vs first load (${first} MB)`).toBeLessThanOrEqual(Math.round(first * 1.2));

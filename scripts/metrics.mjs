@@ -52,6 +52,8 @@ function load(dirsIn) {
       r.firstLoadMB = j.firstLoadMB;
       r.afterSwitchesMB = j.afterSwitchesMB;
       if (j.pivotMB != null) r.pivotMB = j.pivotMB;
+      if (j.engineFirstMB != null) r.engineFirstMB = j.engineFirstMB;
+      if (j.enginePivotMB != null) r.enginePivotMB = j.enginePivotMB;
     } else if (base.startsWith('accuracy-')) {
       const r = row(j.profile, j.lang);
       if (j.roundTripChrF != null) r.roundTripChrF = j.roundTripChrF;
@@ -65,6 +67,7 @@ const COLS = [
   ['profile', 'Profile'], ['lang', 'Lang'], ['coldMs', 'Cold ms'], ['warmP95Ms', 'Warm p95 ms'],
   ['keystrokeP95Ms', 'Typing p95 ms'], ['pivotP95Ms', 'Pivot p95 ms'], ['firstLoadMB', 'Mem first MB'],
   ['afterSwitchesMB', 'Mem after 5 switches MB'], ['pivotMB', 'Mem pivot MB'],
+  ['engineFirstMB', 'Engine +MB'], ['enginePivotMB', 'Engine pivot +MB'],
   ['roundTripChrF', 'chrF round-trip'], ['googleChrF', 'chrF vs Google'],
 ];
 

@@ -78,3 +78,14 @@ export async function clearAllEntries() {
     req.onerror = () => reject(req.error);
   });
 }
+
+// Replaces an existing entry in place (same id) — used when an on-device
+// translation saved offline is later upgraded by an online provider.
+export async function updateEntry(entry) {
+  const store = await tx('readwrite');
+  return new Promise((resolve, reject) => {
+    const req = store.put(entry);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}

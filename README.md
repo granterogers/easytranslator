@@ -46,12 +46,24 @@ translation saved automatically to a searchable local history.
 
 ## Running it
 
-Any static file server works — there's no build step.
+Any static file server works for the app itself — the app code has no
+build step:
 
 ```sh
 python3 -m http.server 8080
 # then open http://localhost:8080 in a browser
 ```
+
+Offline languages need the assembled site (vendored engine + models),
+which GitHub Actions builds and deploys. To build and serve it locally:
+
+```sh
+npm ci
+npm run build -- --langs bg      # writes _site/ (downloads the bg models)
+node tests/serve.mjs _site 8080  # http://127.0.0.1:8080/easytranslator/
+```
+
+`npm test` runs the local test suite (see `HANDOVER.md`).
 
 To install on iPhone: open the site in Safari, tap the Share icon, then
 **Add to Home Screen**.
@@ -70,32 +82,46 @@ pin a specific one manually, it's fully automatic.
 
 ## Speed and offline
 
-There's no on-device/downloadable translation model — every *new*
-phrase goes through the server providers above. But anything you've
-already translated is answered from your own device:
+Once you've opened the app online once, it launches and works in airplane
+mode — from the Home Screen or a browser tab. Each translation is answered
+by the fastest thing that can answer it:
 
 1. **Your own history first — before the network, not after it.** If
    you've translated this exact phrase before, it comes straight back
    from local storage with no request at all: instant, and identical
    whether you're online or completely offline. This works for *any*
-   language pair, not just ones with a bundled dictionary, and it's
-   built entirely from your own past usage, so the app keeps getting
-   faster the more you use it — the phrases you actually repeat stop
-   costing a round trip at all.
-2. **Bundled word dictionary**, only if the phrase has never been
-   translated before and every server is unreachable.
-   A small built-in word-for-word list (~500 entries
-   for English → Bulgarian today, the one pair that needs it) — enough
-   to get the gist of a few words across with zero network and zero
-   download. It's word-by-word only (no grammar or word order), so
-   results are labeled "approximate, not a full translation" rather
-   than presented as a real translation.
+   language pair and keeps getting faster the more you use the app.
+2. **On-device translation, for brand-new text with no network.** Tap the
+   small download button beside the language row once per language (e.g.
+   "Bulgarian offline · 72 MB"); it fetches both directions (to and from
+   English) and shows a tick when done. From then on new text in that
+   language translates on your device: in Chrome/Edge through the
+   browser's own built-in translator where available, everywhere else
+   (iPhone Safari included) through a small open-source engine (Bergamot,
+   the one inside Firefox Translations) with Mozilla's compact models.
+   Two downloaded languages also translate between each other via English
+   ("Offline translation via English"). When you're online and the server
+   is slow, you see the on-device result after ~0.6 s and the server's
+   wording replaces it when it arrives; anything first translated offline
+   is quietly upgraded the next time you're online.
+3. **Bundled word dictionary**, only if nothing above can answer. A small
+   built-in word-for-word list (~500 entries for English → Bulgarian),
+   labeled "approximate, not a full translation".
+
+Downloads are never automatic, and they never silently fill your phone:
+offline languages share a budget (at most 400 MB, and never more than half
+the space the browser offers). If a new one doesn't fit, the app asks which
+least-recently-used language to remove first. Settings → Offline languages
+lists what's installed, how much space it uses, and lets you remove any of
+it. On iPhone, install to the Home Screen *before* downloading — downloads
+made in a Safari tab don't carry over to the installed app.
 
 ## Settings
 
 The Settings tab (gear icon) holds the few things that are actually
 adjustable: light/dark appearance, the dictation pause-duration slider,
-and the app version at the bottom. Kept deliberately small — this isn't
+the offline languages you've downloaded, and the app version at the
+bottom. Kept deliberately small — this isn't
 meant to grow into a catch-all preferences page.
 
 ## Project layout
@@ -112,7 +138,15 @@ meant to grow into a catch-all preferences page.
   no server is reachable and there's no matching history entry to replay
 - `js/main.js` — UI wiring: tabs, translate flow, history, recent-language
   ordering
-- `sw.js` — service worker caching the app shell for offline use
+- `js/offline/` — on-device translation: `native.js` (browser Translator
+  API), `bergamot.js` (WASM engine), `storage.js` (downloads, budget,
+  Cache Storage), `index.js` (routing, download button, Settings list)
+- `sw.js` — service worker caching the app shell for offline use, and
+  serving downloaded models cache-first
+- `scripts/build-site.mjs` — assembles the deployed site: app, vendored
+  engine, models and `models/registry.json` (run on GitHub Actions)
+- `tests/` + `.github/workflows/pages.yml` — the automated test lab (see
+  `HANDOVER.md`)
 - `manifest.webmanifest` — PWA install metadata
 - `icons/` — app icons (source/regen instructions in `scripts/icon-source.html`)
 

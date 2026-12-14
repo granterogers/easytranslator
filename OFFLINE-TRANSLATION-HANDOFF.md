@@ -1,5 +1,9 @@
 # Handoff: make translation work offline
 
+> **Status: implemented in v2.1.** This is the historical brief. The
+> shipped design is documented in `CLAUDE.md` → "Offline translation
+> (on-device)" and "Test lab"; read those, not this, for how it works now.
+
 Written for a more capable model to pick up and actually attempt. This
 is not a fresh idea — it's the **third time** this exact feature has
 been on the table for this app, and the second attempt left real scar

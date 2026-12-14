@@ -1,0 +1,17 @@
+{
+  "comment": "English test phrases typed (human-like) into the app in the e2e and accuracy runs. Covers greeting, question, numbers/dates, punctuation, multi-line, emoji, a long paragraph, and travel/medical/restaurant/directions basics.",
+  "phrases": [
+    { "id": "greeting", "text": "Hello, how are you today?" },
+    { "id": "question", "text": "Do you know where I can buy a ticket?" },
+    { "id": "numbers", "text": "The meeting is on Monday, 12 March at 3:30 pm, room 204." },
+    { "id": "punctuation", "text": "Wait — really? Yes; I'm sure: it's closed!" },
+    { "id": "two-lines", "text": "Good morning.\nThe bus leaves at nine." },
+    { "id": "emoji", "text": "Thank you so much for dinner 😊" },
+    { "id": "travel", "text": "I would like a return ticket to the airport, please." },
+    { "id": "medical", "text": "My head hurts and I need to see a doctor." },
+    { "id": "restaurant", "text": "Could we have the bill? We are allergic to nuts." },
+    { "id": "directions", "text": "Turn left at the second street, then go straight for two hundred meters." },
+    { "id": "short", "text": "Water, please." },
+    { "id": "paragraph", "text": "We arrived late last night because the train was delayed by almost two hours. The hotel kept our room, but the restaurant was already closed, so we bought bread and cheese from a small shop near the station. Today we want to visit the old town, see the museum, and find a good place for lunch before we take the evening bus to the coast." }
+  ]
+}

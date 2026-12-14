@@ -298,6 +298,7 @@ let googleCheckedThisSession = false;
 function checkGoogleInBackground(text, source, target) {
   translateViaGoogleUnofficial(text, source, target)
     .then(() => {
+      markNetworkUp();
       localStorage.setItem(PROVIDER_KEY, 'google');
       localStorage.removeItem(GOOGLE_ERROR_KEY);
       failedThisSession.delete('google');
@@ -320,6 +321,48 @@ function checkGoogleInBackground(text, source, target) {
 // order (tried last, not skipped outright, since a rate limit can lift
 // mid-session) rather than kept in front just because they used to work.
 const failedThisSession = new Set();
+
+// ---------- Network-down detection (for on-device routing) ----------
+//
+// `isNetworkDown()` is true when the browser says it's offline, or when a
+// provider attempt failed with a NETWORK error or a timeout in the last
+// NETWORK_DOWN_WINDOW_MS (an HTTP error like 429/500 means the network is
+// fine and the provider isn't — that doesn't count). Any success, or the
+// window's 'online' event, clears it. While it's set, js/main.js translates
+// installed pairs on-device without paying a provider timeout first, and
+// calls probeNetworkInBackground() so the flag clears itself once the
+// connection is back.
+const NETWORK_DOWN_WINDOW_MS = 30000;
+let lastNetworkFailureAt = 0;
+let lastProbeAt = 0;
+
+function isNetworkishError(err) {
+  if (!err) return false;
+  if (err.name === 'AbortError' || err.name === 'TypeError') return true;
+  return /timed out|failed to fetch|networkerror|network error|load failed|network connection/i.test(err.message || '');
+}
+
+export function isNetworkDown() {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  return lastNetworkFailureAt > 0 && Date.now() - lastNetworkFailureAt < NETWORK_DOWN_WINDOW_MS;
+}
+
+function markNetworkUp() {
+  lastNetworkFailureAt = 0;
+}
+
+if (typeof window !== 'undefined') window.addEventListener('online', markNetworkUp);
+
+// At most one un-awaited provider attempt per NETWORK_DOWN_WINDOW_MS while
+// the network is believed down; its success clears the flag.
+export function probeNetworkInBackground(text, source, target) {
+  if (!isNetworkDown()) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return; // the 'online' event will tell us
+  const now = Date.now();
+  if (now - lastProbeAt < NETWORK_DOWN_WINDOW_MS) return;
+  lastProbeAt = now;
+  translateText({ text, source, target }).catch(() => {});
+}
 
 // Three independent providers, tried in whichever order worked last time
 // (so once one proves reliable for this user, we go straight to it instead
@@ -361,6 +404,7 @@ export async function translateText({ text, source, target }) {
     if (!provider.supported) continue;
     try {
       const result = await provider.run();
+      markNetworkUp();
       failedThisSession.delete(provider.id);
       localStorage.setItem(PROVIDER_KEY, provider.id);
       if (provider.id === 'google') localStorage.removeItem(GOOGLE_ERROR_KEY);
@@ -371,6 +415,7 @@ export async function translateText({ text, source, target }) {
       return { ...result, provider: provider.id, googleError };
     } catch (err) {
       lastErr = err;
+      if (isNetworkishError(err) || isNetworkishError(err && err.cause)) lastNetworkFailureAt = Date.now();
       failedThisSession.add(provider.id);
       if (provider.id === 'google') localStorage.setItem(GOOGLE_ERROR_KEY, err.message);
       console.warn(`[translate] ${provider.id} failed:`, err.message);

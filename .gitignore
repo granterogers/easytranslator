@@ -5,3 +5,11 @@ test-results/
 playwright-report/
 probe-results.json
 .cache/
+*.report.json
+metrics/
+out-*/
+report-*/
+live/
+all-metrics/
+thresholds-proposed.json
+_site_real/

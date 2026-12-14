@@ -256,7 +256,13 @@
   origin ever uses Cache Storage too.
 - `js/main.js` reloads the page once when a new service worker takes
   control (`controllerchange`), so a fresh deploy takes effect immediately
-  instead of waiting for a manual refresh.
+  instead of waiting for a manual refresh — deferred (2 minutes at most)
+  while an offline download or first model load is running. Downloaded
+  models live in `offline-models-v1`, outside `CACHE_PREFIX`, so a version
+  bump never deletes them (see "Offline translation" below).
+- Deployment is the `pages.yml` workflow (Pages source: GitHub Actions),
+  not the legacy branch build: the site needs a build step to vendor the
+  engine and fetch models.
 
 ## Translation backend
 
@@ -421,17 +427,194 @@
   `transliterateBulgarian()` call every other Bulgarian result goes
   through, so `dictionary.js` doesn't need to know about romanization at
   all. Only `en:bg` exists today (~500 entries) — the one pair this
-  project has actually needed it for, since Bulgarian has no offline
-  on-device model (that feature was removed entirely — see git history —
-  and isn't coming back without a deliberate re-add). Adding another pair
-  means adding another `"src:tgt"` entry to `DICTIONARIES`, nothing else.
-- There is no on-device/downloadable translation model anymore — it was
-  removed by request (large per-pair downloads, plus a crash-prone
-  fallback for pairs like Bulgarian with no small dedicated model). Every
-  translation now goes through the server providers above, falling back
-  to history reuse and the bundled dictionary when they're all
-  unreachable. Don't reintroduce a model-download feature without that
-  being an explicit, deliberate ask — it's gone on purpose, not a gap.
+  project originally needed it for. It now sits *below* the on-device
+  engine (see below): it only answers when no pack is installed for the
+  pair, or the engine failed. Adding another pair means adding another
+  `"src:tgt"` entry to `DICTIONARIES`, nothing else.
+- On-device translation is back (v2.1), **by explicit request this time**
+  and rebuilt from scratch with the earlier failure modes designed out —
+  see "Offline translation (on-device)" below. The dictionary stays the
+  true last resort underneath it.
+
+## Offline translation (on-device)
+
+Goal, in priority order: speed, then accuracy, then never crashing. Brand-new
+text translates with no network in any modern browser, iPhone Safari
+included, once the app has been opened online once and a language
+downloaded. **Never fall back to a large model** — no NLLB, M2M100,
+Seamless, transformers.js or any LLM, and `resolvedEntriesFor()` in
+`js/offline/storage.js` rejects any single model file over 60 MB. A pair
+with no small models simply shows nothing to download ("Offline translation
+isn't available for this pair" is the honest state, not an error).
+
+**Three tiers**, tried in this order by `translateOnDevice()`
+(`js/offline/index.js`):
+
+1. **Browser Translator API** (`js/offline/native.js`; Chrome 138+, Edge
+   148+). One cached instance per pair. `create()` is only called without a
+   user gesture when `availability()` is already `'available'`; otherwise
+   only from the download tap, with progress from `monitor`. Its storage is
+   the browser's, not counted in our budget. Source `auto` goes through
+   `LanguageDetector`. `TO_BCP47` maps our codes (`pb`→`pt`, `zt`→`zh-Hant`).
+2. **Bergamot WASM** (`js/offline/bergamot.js`):
+   `@browsermt/bergamot-translator@0.4.9`, vendored **unmodified** to
+   `/vendor/bergamot/` by `scripts/build-site.mjs` (layout kept: the engine
+   starts its worker from `./worker/translator-worker.js` relative to
+   `translator.js`). Firefox Translations models, served from our own Pages
+   site under `models/v1/<pair>/<hash>/`, catalogue in `models/registry.json`
+   (0.4.9's registry format plus `$languages` with bytes / variant /
+   modelVersion / source per language).
+3. **History replay + the bundled dictionary**, unchanged.
+
+**Installed-only registry.** The engine is never shown the public catalogue:
+`installedRegistry()` builds a registry of only the packs whose every file
+is confirmed in Cache Storage (`offline-models-v1`), with absolute URLs, and
+the engine gets it as a `blob:` URL (revoked on `delete()`). So it can never
+start a download on its own, and a pivot (xx→en→yy) is only possible when
+both packs are installed.
+
+**One pair loaded, ever.** Pair change: `await delete()` (bounded to 2 s —
+it can hang if the worker never started), drop the references, create the
+new translator. Options `{pivotLanguage:'en', cacheSize:1000,
+downloadTimeout:0}`. **`onerror` is set on the backing after construction,
+never in the options**: 0.4.9 posts its options object to the worker, and a
+function in it throws DataCloneError so the worker never starts (found the
+hard way). Requests go through a latest-wins queue: a newer call supersedes
+the waiting one (`OfflineSuperseded` — silent, never reaches `showError()`,
+same for the engine's own SupersededError/CancelledError); pre-warm calls
+never displace a real one.
+
+**Timeouts and the crash marker.** 20 s for a call that includes model
+loading, 4 s warm. On timeout or error: delete the translator, mark that
+route failed for the session, fall through to the next tier.
+`localStorage.lt_offline_loading = {pair, attempts}` is written before a
+load and cleared after; two consecutive unfinished loads (the tab died
+mid-load) mark the pair `unsupported-device` and the button shows "Try
+again", which resets the marker. This is what keeps an old/low-memory phone
+from crash-looping.
+
+**Downloads are opt-in**, one tap per language on `#offlineBtn`
+(`data-testid="offline-download"`), fetching xx→en and en→xx in parallel,
+reading each stream for progress, checking SHA-256 against the registry,
+`cache.put(url, new Response(blob, {headers}))`. The pack is recorded in
+`lt_offline_packs` (`{code: {bytes, variant, modelVersion, files,
+registryEntries, downloadedAt, lastUsed}}`) only after every file
+succeeded; partial files are deleted on failure. Vendor files are stored
+with their original response headers, so the `.wasm` keeps
+`application/wasm` (instantiateStreaming refuses anything else).
+`lastUsed` is written at most once a minute; `reconcile()` at startup drops
+records whose files are gone.
+
+**Storage budget**: `min(400 MB, 50% × (quota − usage + our bytes))`, or
+400 MB when `navigator.storage.estimate()` is missing. Over budget opens the
+in-app removal sheet (`#offlineSheet` — not `window.confirm`): "Bulgarian
+needs 36 MB. Remove Spanish (34 MB, last used 3 weeks ago) to make room?",
+least-recently-used packs preselected until the new one fits, toggleable,
+**never** the current pair's languages; Cancel downloads nothing.
+QuotaExceeded → the same sheet, "Not enough space on this device". On iOS in
+a Safari tab (`navigator.standalone === false`) the sheet adds "Tip: install
+to your Home Screen first — downloads don't carry over". Settings has an
+**"Offline languages"** section (explicitly requested — part of the minimal
+Settings, not a step toward a sprawling one): name, size, last used, remove
+✕, "Using X MB of Y MB", and "update available" when the catalogue's
+modelVersion moved on — never an automatic re-download. Removing the last
+pack deletes the vendor files too.
+
+**Speed routing** (`runTranslate()` in `js/main.js`):
+- a) History hit → rendered instantly, as before. If that entry came from
+  the device (`provider` `native`/`bergamot`) and the network is up, one
+  background re-translate per entry per session after 1.5 s idle; if the
+  text differs, `db.updateEntry` + index + re-render if still current.
+- b) `api.isNetworkDown()` and installed → on-device immediately, no
+  provider timeout first (one background probe per 30 s notices recovery).
+- c) Online, installed and warm → the network chain runs; if it hasn't
+  answered in 600 ms the on-device result is rendered and the network one
+  replaces it when it lands. Exactly ONE history row per call.
+- d) Not installed → exactly today's path.
+- e) Network failed, no history → on-device, then dictionary, then error.
+On-device rows are saved with `provider` `native`/`bergamot` and `pivoted`;
+a pivoted result shows "Offline translation via English" in
+`#translationNote`. `isNetworkDown()` (js/api.js) is true when
+`navigator.onLine` is false or a provider failed with a network error or
+timeout in the last 30 s; cleared on any success or the `online` event.
+
+**Pre-warm**: a one-word engine translation at idle and after every pair
+change. Every path that changes the pair must call
+`notifyOfflinePairChange()` explicitly — `onLangChange`, `swapBtn`,
+`restoreEntry`, `refreshLanguageOptions` — plus `init()`. Missing one means
+the first real translation after that path pays the cold load.
+
+**Loading**: `js/offline/index.js` is a dynamic `import()` at idle
+(`loadOfflineModuleWhenIdle()`), after first render; every entry point is
+wrapped in `offlineCall()` (try/catch → today's behaviour), so a broken
+offline module can never take the app down with it. Test hooks
+(`window.__offlineTestHooks`, fake engine, `?budgetMB=`, `?native=0`) exist
+only with `?test=1`.
+
+**Service worker rules** (`sw.js`): `js/offline/*.js` are in `APP_SHELL`;
+`/models/` and `/vendor/bergamot/` never are. `/models/v1/*` and
+`/vendor/bergamot/*` are cache-first from `offline-models-v1` — a name
+deliberately **outside** `CACHE_PREFIX`, so a version bump's cleanup never
+deletes downloaded packs — and a miss goes to the network **without**
+storing (only an explicit download stores). Range requests are never
+intercepted. `models/registry.json` is network-first with a cached
+fallback; a 404 catalogue just means offline is unavailable, no error. The
+`controllerchange` reload is deferred while a download or first model load
+runs (`offline.isBusy()`), 2 minutes at most.
+
+**Models** come from `scripts/model-sources.mjs`, in the order the probe
+(`.github/workflows/probe-models.yml`) proved reachable: Hugging Face
+`midudev/firefox-translations` (base-memory where it exists, ~32 MB model),
+Mozilla's bergamot S3 bucket, Remote Settings, then the git-lfs repo (whose
+media downloads 404). Hugging Face files are only accepted when their SHA-256
+matches a hash Mozilla itself published (git-lfs metadata or Remote
+Settings). `offline-languages.json` lists the languages built (bg, es, pt,
+fr, de, it, ru, el, tr, hi); for each language and direction the build tries
+base-memory then tiny, and if the site would exceed 900 MB it switches the
+largest languages to tiny first. **Model files are never committed** — the
+build fetches them on Actions every run.
+
+## Test lab (tests/, .github/workflows/pages.yml)
+
+- `npm test` (`tests/run-local.mjs`) runs the local suite: fake-engine flows
+  2, 4, 5, 7, 8, 9, 10, 11 plus `regression_no_writes.js` and the SW canary
+  in Chromium and WebKit, then a real-engine check (real bg models: flows 1,
+  2, 8 and memory) — the WASM must initialize from the service worker cache
+  after a cold offline launch with zero network hits. `SKIP_REAL=1` skips
+  the real part; `LOCAL_PROFILES=chromium` narrows browsers;
+  `PHRASE_IDS=a,b` narrows phrases while debugging (CI always runs all).
+- `tests/serve.mjs` mimics Pages under `/easytranslator/` with explicit
+  content types (`.wasm` → `application/wasm`). Providers are always mocked
+  (`mockProviders()` in `tests/helpers.mjs`), except in the non-blocking
+  `e2e-live-providers` job.
+- **WebKit and Firefox under Playwright can't use `context.setOffline()`
+  with a service worker** (it breaks even the SW's responses from its own
+  cache), and **WebKit's routes never see requests from a SW-controlled
+  page** — both verified. So on those two `setNetwork()` makes the test
+  server drop connections instead (what a phone with no signal sees) and
+  providers are mocked in-page. Chromium uses real `setOffline()`. Don't
+  "simplify" this back to setOffline everywhere.
+- Input is human-like: taps by testid/role, 60–180 ms per key (20–60 ms over
+  100 chars — faster than the unchanged 120 ms boundary debounce, so the
+  word-by-word assertion only applies to phrases ≤ 100 chars), dictation as
+  `el.value += chunk` + `input` event via the original setter.
+- `pages.yml`: `build` (real + fake sites, sizes and sources in the step
+  summary) → `sw-canary` (Chromium/WebKit/Firefox; SW flows 8, 10 and the
+  cold part of 11 only run where it passes) → `e2e` (4 profiles × 3
+  language shards, bg in every shard; fake-engine UI flows block on every
+  profile, real-engine flows block on android/desktop-chrome/desktop-firefox
+  and on iphone only if the engine initialized there — `tests/ci-real.mjs`)
+  → `report` → `deploy` (main only) → `live-smoke` (flows 1, 2, 8, 9
+  against the live URL on desktop-chrome and iphone). Weekly schedule: test
+  + live-smoke, no deploy.
+- **Thresholds**: `tests/thresholds.json` (time/memory = observed × 1.3,
+  round-trip chrF = observed − 8, capped at cold 6 s, warm 400 ms, typing
+  600 ms, pivot 800 ms, memory 350 MB / 500 MB pivot). To recalibrate:
+  download the `thresholds-proposed` artifact from a green run (the `report`
+  job writes it with `scripts/metrics.mjs calibrate`), review, commit it as
+  `tests/thresholds.json`. Never loosen a threshold to get a red run green.
+  Round-trip chrF is blocking; chrF vs Google is informational and skips on
+  any error/CAPTCHA/429.
 
 ## Non-Latin scripts show a romanized second line
 
@@ -479,8 +662,9 @@
   long stretch of this project explicitly avoiding one; don't read old
   history/commit messages about "no Settings screen" as still current.
   It holds the theme toggle, the dictation pause-threshold slider
-  (`#phraseGapInput` — see Language defaults above), and the version tag
-  (see Versioning above). Keep it minimal — this isn't an invitation to
+  (`#phraseGapInput` — see Language defaults above), the "Offline
+  languages" list (explicitly requested — see Offline translation below),
+  and the version tag (see Versioning above). Keep it minimal — this isn't an invitation to
   start accumulating every future preference into a sprawling
   Settings page just because the destination now exists.
 - Light/dark theme (`applyTheme()`/`initTheme()` in `js/main.js`,

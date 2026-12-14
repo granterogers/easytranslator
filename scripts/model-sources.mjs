@@ -22,7 +22,13 @@ const LFS_RAW = 'https://raw.githubusercontent.com/mozilla/firefox-translations-
 const LFS_MEDIA = 'https://media.githubusercontent.com/media/mozilla/firefox-translations-models/main/models';
 const HF_REPO = 'midudev/firefox-translations';
 
-export const SOURCES = ['git-lfs', 'hf', 's3', 'remote-settings'];
+// Order chosen from the probe workflow's evidence (Actions run 49242679709):
+// Hugging Face answered for all 20 directions (base-memory for 7 languages,
+// tiny for el/tr/hi); bergamot.s3 and Remote Settings v1 only have tiny;
+// git-lfs media downloads return 404 even from Actions. HF is a community
+// mirror, so its model files are only accepted when their sha256 matches a
+// hash Mozilla itself publishes (see mozillaModelHashes()).
+export const SOURCES = ['hf', 's3', 'remote-settings', 'git-lfs'];
 
 export function variantForModelSize(bytes) {
   if (!bytes) return 'unknown';
@@ -178,6 +184,26 @@ async function hfCandidates(src, tgt) {
   }
   if (!files.model || !files.lex || !(files.vocab || (files.srcvocab && files.trgvocab))) return [];
   return [{ source: 'hf', variant: variantForModelSize(files.model.size || files.model.downloadSize * 1.3), version: 'main', files }];
+}
+
+// Every model sha256 Mozilla publishes for this direction (git-lfs
+// metadata.json for each variant, and every Remote Settings record).
+export async function mozillaModelHashes(src, tgt) {
+  const pair = `${src}${tgt}`;
+  const hashes = new Set();
+  for (const variant of ['base-memory', 'tiny', 'base']) {
+    try {
+      const meta = JSON.parse(await getText(`${LFS_RAW}/${variant}/${pair}/metadata.json`));
+      if (meta.hash) hashes.add(meta.hash);
+    } catch { /* not published for this variant */ }
+  }
+  try {
+    const [, records] = await once('rs', () => Promise.all([getJson(RS_ROOT), getJson(RS_RECORDS)]));
+    for (const r of records.data) {
+      if (r.fromLang === src && r.toLang === tgt && r.fileType === 'model' && r.attachment) hashes.add(r.attachment.hash);
+    }
+  } catch { /* Remote Settings unreachable */ }
+  return hashes;
 }
 
 const BY_SOURCE = { 's3': s3Candidates, 'remote-settings': rsCandidates, 'git-lfs': lfsCandidates, 'hf': hfCandidates };

@@ -65,6 +65,12 @@ const el = {
   tabBtns: Array.from(document.querySelectorAll('.tab-btn[data-target]')),
   toast: $('toast'),
   versionTag: $('versionTag'),
+  offlineBtn: $('offlineBtn'),
+  offlineLabel: $('offlineLabel'),
+  offlineSheet: $('offlineSheet'),
+  offlineSettings: $('offlineSettings'),
+  offlinePackList: $('offlinePackList'),
+  offlineUsage: $('offlineUsage'),
 };
 
 const LAST_TARGET_KEY = 'lt_last_target';
@@ -188,6 +194,7 @@ function refreshLanguageOptions(list) {
   renderLanguageOptions(list);
   el.sourceLang.value = languageNames.has(prevSource) ? prevSource : (languageNames.has('en') ? 'en' : 'auto');
   el.targetLang.value = languageNames.has(prevTarget) ? prevTarget : computeFallbackTarget();
+  notifyOfflinePairChange(); // the live list's codes can differ, so the pair itself may have changed
 }
 
 // Only the target language is remembered across launches — source always
@@ -204,6 +211,7 @@ function onLangChange(changedCode) {
   persistLanguageChoice();
   recordRecentLanguages(changedCode);
   refreshLanguageOptions(languages); // re-sort with the freshly-updated recency ranks
+  notifyOfflinePairChange();
   clearTimeout(debounceTimer);
   runTranslate();
 }
@@ -238,6 +246,7 @@ el.swapBtn.addEventListener('click', () => {
   persistLanguageChoice();
   recordRecentLanguages(t, s);
   refreshLanguageOptions(languages);
+  notifyOfflinePairChange();
 });
 
 // ---------- Copy translated text ----------
@@ -665,6 +674,7 @@ function hideError() {
 }
 
 function scheduleTranslate() {
+  armUpgradeTimer(); // any input pushes the background history upgrade back
   clearTimeout(debounceTimer);
   const value = getCurrentPhraseText();
   if (!value.trim()) {
@@ -721,9 +731,238 @@ function findHistoryMatch(source, target, text) {
 // to a translation that's already right there on screen — by request,
 // removed. `provider`/`googleError` are still saved on history entries
 // (see runTranslate()) in case that attribution is ever wanted again.
-function describeTranslationSource(usedDictionary, provider, googleError) {
+// On-device results pivoted through English (e.g. Bulgarian -> Spanish via
+// two models) get a short note too: they're a real translation, but a
+// two-step one, and the user deserves to know why wording may drift.
+function describeTranslationSource(usedDictionary, provider, googleError, pivoted) {
   if (usedDictionary) return 'Offline word dictionary — approximate, not a full translation';
+  if (pivoted) return 'Offline translation via English';
   return null;
+}
+
+// ---------- On-device (offline) translation hook-up ----------
+//
+// js/offline/index.js is imported lazily, after first paint, and every call
+// into it goes through offlineCall() — if the module failed to load, or
+// throws, the app behaves exactly as it did before offline packs existed.
+
+let offline = null;
+const ON_DEVICE_PROVIDERS = new Set(['native', 'bergamot']);
+// Online + pair installed + engine warm: how long the network gets before
+// the on-device result is shown (the network can still replace it).
+const ONLINE_GRACE_MS = 600;
+// Cached on-device history entries get ONE online re-translate per session,
+// after this long without input.
+const UPGRADE_IDLE_MS = 1500;
+const RELOAD_DEFER_MAX_MS = 2 * 60 * 1000;
+
+function offlineCall(fn, fallback) {
+  if (!offline) return fallback;
+  try {
+    return fn(offline);
+  } catch (err) {
+    console.warn('[offline]', err);
+    return fallback;
+  }
+}
+
+function isBenignOfflineError(err) {
+  return Boolean(err && (err.benign || err.name === 'OfflineSuperseded'));
+}
+
+let pairChangeQueued = false;
+// Every path that changes the language pair calls this (onLangChange, the
+// swap button, restoreEntry, refreshLanguageOptions, and module load) —
+// several can fire in one tick, so it's coalesced into one notification.
+function notifyOfflinePairChange() {
+  if (pairChangeQueued) return;
+  pairChangeQueued = true;
+  queueMicrotask(() => {
+    pairChangeQueued = false;
+    offlineCall((o) => o.onPairChange(el.sourceLang.value, el.targetLang.value));
+  });
+}
+
+function loadOfflineModuleWhenIdle() {
+  const load = () => {
+    import('./offline/index.js')
+      .then(async (mod) => {
+        await mod.init({ languageName: (code) => languageNames.get(code) || code });
+        offline = mod;
+        mod.mountUi({
+          button: el.offlineBtn,
+          label: el.offlineLabel,
+          sheet: el.offlineSheet,
+          settingsSection: el.offlineSettings,
+          settingsList: el.offlinePackList,
+          settingsUsage: el.offlineUsage,
+        }, {
+          getPair: () => ({ source: el.sourceLang.value, target: el.targetLang.value }),
+          showToast,
+          onReady: notifyOfflinePairChange,
+        });
+        notifyOfflinePairChange();
+      })
+      .catch((err) => console.warn('[offline] unavailable:', err && err.message));
+  };
+  if ('requestIdleCallback' in window) window.requestIdleCallback(load, { timeout: 2000 });
+  else setTimeout(load, 300);
+}
+
+// ---------- Background upgrade of on-device history entries ----------
+
+const upgradedThisSession = new Set();
+let pendingUpgrade = null;
+let upgradeTimer = null;
+
+function scheduleUpgrade(entry, token) {
+  if (entry.id == null || upgradedThisSession.has(entry.id)) return;
+  pendingUpgrade = { entry, token };
+  armUpgradeTimer();
+}
+
+function armUpgradeTimer() {
+  clearTimeout(upgradeTimer);
+  if (pendingUpgrade) upgradeTimer = setTimeout(runUpgrade, UPGRADE_IDLE_MS);
+}
+
+async function runUpgrade() {
+  const job = pendingUpgrade;
+  pendingUpgrade = null;
+  if (!job) return;
+  const { entry, token } = job;
+  if (upgradedThisSession.has(entry.id) || api.isNetworkDown()) return;
+  upgradedThisSession.add(entry.id);
+  try {
+    const result = await api.translateText({ text: entry.sourceText, source: entry.sourceLang, target: entry.targetLang });
+    if (!ON_DEVICE_PROVIDERS.has(entry.provider)) return; // already replaced meanwhile
+    if (result.translatedText === entry.translatedText) return;
+    entry.translatedText = result.translatedText;
+    entry.provider = result.provider || null;
+    entry.googleError = result.googleError || null;
+    entry.pivoted = false;
+    entry.upgradedAt = Date.now();
+    await db.updateEntry(entry);
+    indexTranslation(entry);
+    renderHistory();
+    if (token === translateToken) renderTranslation(entry, entry.sourceLang, entry.targetLang);
+  } catch (err) {
+    // Network still not usable — the on-device result stands.
+  }
+}
+
+// ---------- Rendering a result ----------
+
+function renderTranslation(result, source, target) {
+  const { translatedText } = result;
+  el.resultText.textContent = translatedText;
+  fitResultFontSize(translatedText);
+  el.resultBlock.hidden = false;
+  // Non-Latin scripts (Bulgarian, Russian, Greek, ...) show a second,
+  // smaller romanized line underneath rather than replacing the native
+  // script — readable without a matching keyboard/font familiarity,
+  // without hiding what the translation actually says.
+  const romanized = transliterateFor(target, translatedText);
+  el.resultRomanized.textContent = romanized || '';
+  el.resultRomanized.hidden = !romanized;
+  const note = describeTranslationSource(Boolean(result.usedDictionary), result.provider || null, result.googleError || null, Boolean(result.pivoted));
+  el.translationNote.textContent = note || '';
+  el.translationNote.hidden = !note;
+
+  if (source === 'auto' && result.detectedLanguage) {
+    const name = languageNames.get(result.detectedLanguage) || result.detectedLanguage;
+    el.detectedLabel.textContent = `Detected: ${name}`;
+    el.detectedLabel.hidden = false;
+  } else {
+    el.detectedLabel.hidden = true;
+  }
+}
+
+function resultFromEntry(entry) {
+  return {
+    translatedText: entry.translatedText,
+    detectedLanguage: entry.detectedLanguage || null,
+    usedDictionary: Boolean(entry.usedDictionary),
+    provider: entry.provider || null,
+    googleError: entry.googleError || null,
+    pivoted: Boolean(entry.pivoted),
+  };
+}
+
+function resultFromApi(r) {
+  return {
+    translatedText: r.translatedText,
+    detectedLanguage: r.detectedLanguage || null,
+    usedDictionary: false,
+    provider: r.provider || null,
+    googleError: r.googleError || null,
+    pivoted: false,
+  };
+}
+
+async function onDeviceResult(text, source, target) {
+  if (!offline) throw new Error('Offline translation not loaded');
+  const r = await offline.translateOnDevice({ text, source, target });
+  return {
+    translatedText: r.translatedText,
+    detectedLanguage: r.detectedLanguage || null,
+    usedDictionary: false,
+    provider: r.provider,
+    googleError: null,
+    pivoted: Boolean(r.pivoted),
+  };
+}
+
+// Every provider failed (or was skipped because the network is known to be
+// down). Same order as always, with on-device slotted in before the
+// dictionary: history replay, then on-device, then the word dictionary,
+// then the original error.
+async function fallbackAfterNetworkFailure(apiErr, text, source, target, { tryOnDevice = true } = {}) {
+  const historyMatch = source !== 'auto' ? findHistoryMatch(source, target, text) : null;
+  if (historyMatch) return resultFromEntry(historyMatch);
+  if (tryOnDevice && offline) {
+    try {
+      return await onDeviceResult(text, source, target);
+    } catch (err) {
+      if (isBenignOfflineError(err)) throw err;
+    }
+  }
+  if (source !== 'auto' && hasDictionary(source, target)) {
+    const result = translateWithDictionary(text, source, target);
+    return { translatedText: result.text, detectedLanguage: null, usedDictionary: true, provider: null, googleError: null, pivoted: false };
+  }
+  throw apiErr;
+}
+
+const settle = (promise) => promise.then((value) => ({ ok: true, value }), (error) => ({ ok: false, error }));
+const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Online, pair installed, engine warm: start both. The network gets
+// ONLINE_GRACE_MS; past that the on-device result is shown while we keep
+// waiting, and replaced if the network answers while it's still current.
+async function raceNetworkWithDevice(token, text, source, target) {
+  const net = settle(api.translateText({ text, source, target }));
+  const dev = settle(onDeviceResult(text, source, target));
+  const early = await Promise.race([net, delay(ONLINE_GRACE_MS).then(() => null)]);
+  if (early && early.ok) return resultFromApi(early.value);
+
+  if (!early) {
+    let netSettled = false;
+    net.then(() => { netSettled = true; });
+    dev.then((d) => {
+      if (d.ok && !netSettled && token === translateToken) {
+        renderTranslation(d.value, source, target);
+        setBusy(false);
+      }
+    });
+    const n = await net;
+    if (n.ok) return resultFromApi(n.value);
+  }
+
+  const n = early || (await net);
+  const d = await dev;
+  if (d.ok) return d.value;
+  return fallbackAfterNetworkFailure(n.error, text, source, target, { tryOnDevice: false });
 }
 
 async function runTranslate() {
@@ -759,70 +998,40 @@ async function runTranslate() {
   if (!cached) setBusy(true);
 
   try {
-    let translatedText;
-    let detectedLanguage;
-    let usedDictionary = false;
-    let provider = null;
-    let googleError = null;
+    let result;
     if (cached) {
-      translatedText = cached.translatedText;
-      detectedLanguage = cached.detectedLanguage || null;
-      usedDictionary = Boolean(cached.usedDictionary);
-      provider = cached.provider || null;
-      googleError = cached.googleError || null;
-    } else try {
-      const result = await api.translateText({ text, source, target });
-      translatedText = result.translatedText;
-      detectedLanguage = result.detectedLanguage;
-      provider = result.provider;
-      googleError = result.googleError || null;
-    } catch (apiErr) {
-      // Every server is unreachable. First choice: have we translated
-      // this exact text for this exact pair before? If so, replay that
-      // real result — no quality loss, works for any language pair, and
-      // only gets more useful the more the app is used. Only if that
-      // misses do we fall back further to the small bundled word-for-word
-      // dictionary, which IS a quality loss (no grammar or word order),
-      // so that path stays clearly labeled as approximate.
-      const historyMatch = source !== 'auto' ? findHistoryMatch(source, target, text) : null;
-      if (historyMatch) {
-        translatedText = historyMatch.translatedText;
-        detectedLanguage = historyMatch.detectedLanguage || null;
-        usedDictionary = Boolean(historyMatch.usedDictionary);
-        provider = historyMatch.provider || null;
-        googleError = historyMatch.googleError || null;
-      } else if (source !== 'auto' && hasDictionary(source, target)) {
-        const result = translateWithDictionary(text, source, target);
-        translatedText = result.text;
-        detectedLanguage = null;
-        usedDictionary = true;
+      result = resultFromEntry(cached);
+      // Saved on-device earlier: once the network's back, quietly fetch the
+      // online translation once and upgrade the saved entry if it differs.
+      if (ON_DEVICE_PROVIDERS.has(cached.provider) && !api.isNetworkDown()) scheduleUpgrade(cached, token);
+    } else {
+      const installed = source !== 'auto' && offlineCall((o) => o.readyFor(source, target), false);
+      if (installed && api.isNetworkDown()) {
+        // Network known to be down: straight to the on-device engine, no
+        // provider timeout first. One background probe per 30 s notices
+        // when the connection comes back.
+        api.probeNetworkInBackground(text, source, target);
+        try {
+          result = await onDeviceResult(text, source, target);
+        } catch (err) {
+          if (isBenignOfflineError(err)) return;
+          result = await fallbackAfterNetworkFailure(err, text, source, target, { tryOnDevice: false });
+        }
+      } else if (installed && offlineCall((o) => o.isWarm(source, target), false)) {
+        result = await raceNetworkWithDevice(token, text, source, target);
       } else {
-        throw apiErr;
+        // Exactly today's path; on-device only joins in once every
+        // provider has failed.
+        try {
+          result = resultFromApi(await api.translateText({ text, source, target }));
+        } catch (apiErr) {
+          result = await fallbackAfterNetworkFailure(apiErr, text, source, target);
+        }
       }
     }
     if (token !== translateToken) return; // superseded by newer input/language change
 
-    el.resultText.textContent = translatedText;
-    fitResultFontSize(translatedText);
-    el.resultBlock.hidden = false;
-    // Non-Latin scripts (Bulgarian, Russian, Greek, ...) show a second,
-    // smaller romanized line underneath rather than replacing the native
-    // script — readable without a matching keyboard/font familiarity,
-    // without hiding what the translation actually says.
-    const romanized = transliterateFor(target, translatedText);
-    el.resultRomanized.textContent = romanized || '';
-    el.resultRomanized.hidden = !romanized;
-    const note = describeTranslationSource(usedDictionary, provider, googleError);
-    el.translationNote.textContent = note || '';
-    el.translationNote.hidden = !note;
-
-    if (source === 'auto' && detectedLanguage) {
-      const name = languageNames.get(detectedLanguage) || detectedLanguage;
-      el.detectedLabel.textContent = `Detected: ${name}`;
-      el.detectedLabel.hidden = false;
-    } else {
-      el.detectedLabel.hidden = true;
-    }
+    renderTranslation(result, source, target);
 
     // Served from the local index — it's already in history, so don't
     // write a duplicate entry every time an old phrase is repeated.
@@ -830,13 +1039,14 @@ async function runTranslate() {
 
     const entry = {
       sourceText: text,
-      translatedText,
+      translatedText: result.translatedText,
       sourceLang: source,
       targetLang: target,
-      detectedLanguage: detectedLanguage || null,
-      provider: provider || null,
-      usedDictionary,
-      googleError: googleError || null,
+      detectedLanguage: result.detectedLanguage || null,
+      provider: result.provider || null,
+      usedDictionary: Boolean(result.usedDictionary),
+      pivoted: Boolean(result.pivoted),
+      googleError: result.googleError || null,
       timestamp: Date.now(),
     };
     const id = await db.addEntry(entry);
@@ -846,6 +1056,8 @@ async function runTranslate() {
     renderHistory();
   } catch (err) {
     if (token !== translateToken) return;
+    // A newer on-device request replaced this one — that one will render.
+    if (isBenignOfflineError(err)) return;
     showError(err.message || 'Translation failed. Please try again.');
   } finally {
     if (token === translateToken) setBusy(false);
@@ -956,6 +1168,7 @@ function restoreEntry(entry) {
   recordRecentLanguages(entry.targetLang);
   if (entry.sourceLang !== 'en') recordRecentLanguages(entry.sourceLang);
   refreshLanguageOptions(languages);
+  notifyOfflinePairChange();
 
   el.sourceText.value = entry.sourceText;
   syncInputTracking();
@@ -966,7 +1179,7 @@ function restoreEntry(entry) {
   const romanized = transliterateFor(entry.targetLang, entry.translatedText);
   el.resultRomanized.textContent = romanized || '';
   el.resultRomanized.hidden = !romanized;
-  const note = describeTranslationSource(Boolean(entry.usedDictionary), entry.provider || null, entry.googleError || null);
+  const note = describeTranslationSource(Boolean(entry.usedDictionary), entry.provider || null, entry.googleError || null, Boolean(entry.pivoted));
   el.translationNote.textContent = note || '';
   el.translationNote.hidden = !note;
   hideError();
@@ -1083,7 +1296,18 @@ function registerServiceWorker() {
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (reloaded) return;
     reloaded = true;
-    location.reload();
+    // Never yank the page out from under an offline-pack download or a
+    // first model load — wait for it to finish (2 minutes at most).
+    const started = Date.now();
+    const reloadWhenIdle = () => {
+      const busy = offlineCall((o) => o.isBusy(), false);
+      if (busy && Date.now() - started < RELOAD_DEFER_MAX_MS) {
+        setTimeout(reloadWhenIdle, 1000);
+        return;
+      }
+      location.reload();
+    };
+    reloadWhenIdle();
   });
 }
 
@@ -1122,6 +1346,7 @@ async function init() {
   renderSourceOverlay();
 
   registerServiceWorker();
+  loadOfflineModuleWhenIdle();
 }
 
 init();

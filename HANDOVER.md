@@ -70,36 +70,33 @@ for this specific invariant.
 
 ## Testing
 
-There is no committed automated test suite — testing throughout this
-project has been ad hoc Playwright scripts, written and run from a
-scratch directory outside the repo (not checked in), against a local
-`python3 -m http.server 8080` with translation APIs mocked via
-`page.route()`. If you want to verify a change to the dictation system,
-the pattern that's worked well:
+There is a committed, automated test lab now: `tests/` plus
+`.github/workflows/pages.yml`. Full detail (how it's wired, why WebKit and
+Firefox go "offline" differently, how to recalibrate thresholds) is in
+`CLAUDE.md` → "Test lab". In short:
 
-1. Serve the app locally and mock the translate endpoints.
-2. Simulate dictation via direct `el.value += chunk` +
-   `dispatchEvent(new Event('input', { bubbles: true }))` calls with
-   realistic delays between chunks — **not** `page.keyboard.type()`
-   alone, which doesn't reproduce how iOS dictation actually delivers
-   text (bursts, sometimes with no separating space between phrases,
-   sometimes as a full-session rewrite when the mic is switched off).
-3. For anything touching the phrase-boundary logic, specifically test:
-   a normal multi-phrase session, a phrase transition with **no**
-   separating space between phrases (this was a real, 100%-reproducible
-   bug — see `CLAUDE.md`), and the mic-off rewrite (clear-then-refill
-   and single-replacement forms).
-4. Instrument `HTMLTextAreaElement.prototype.value`'s setter to assert
-   zero writes during a simulated dictation session, if you're touching
-   anything near the phrase-splitting code — this is the single most
-   important invariant in the app.
+- `npm test` — the local suite (`tests/run-local.mjs`): fake-engine flows
+  in Chromium and WebKit, the dictation no-writes guard
+  (`tests/regression_no_writes.js`), the service-worker canary, update and
+  failure-path flows, then a real-engine cold-offline-launch check with
+  real Bulgarian models.
+- Every push to `claude/translate-history-pwa-3kuwaj` or `main` runs
+  `pages.yml` on Actions: build (real models) → SW canary → e2e matrix
+  (iphone / android / desktop-chrome / desktop-firefox × 3 language
+  shards, human-like typing and dictation, providers mocked) → metrics
+  (speed, memory, round-trip chrF) → deploy (main only) → live smoke
+  against https://granterogers.github.io/easytranslator/.
+- `tests/regression_no_writes.js` is still the single most important
+  guard: zero writes to `#sourceText` / `select()` / `setSelectionRange()`
+  across a simulated multi-phrase dictation session, including a boundary
+  with no separating space and both forms of the mic-off rewrite. Keep it
+  passing.
 
-None of this has been verified on an actual iOS device from this
-environment (sandboxed, GitHub-only network egress) — every fix in this
-project's history has been informed by the user's real-device reports,
-then verified by simulation, never by direct device testing on my end.
-Real-device confirmation from an actual user remains the only way to
-be fully sure a dictation-related change works.
+What the lab can't do is be a real iPhone. Playwright's WebKit on Linux
+isn't Safari: dictation timing, the software keyboard, storage eviction
+and memory limits on a real device are only proven by a real device. Every
+dictation fix in this project's history came from real-device reports; the
+lab is there so those fixes don't regress, not to replace that.
 
 ## Translation backend
 
@@ -115,10 +112,12 @@ Full detail (timeouts, MyMemory's length limit, Google's response
 shape, the LibreTranslate mirror list) is in `CLAUDE.md`'s Translation
 Backend section.
 
-There is intentionally no on-device/downloadable translation model —
-it was removed earlier in this project's life (large downloads, crash-
-prone for language pairs with no small model) and isn't coming back
-without a deliberate, explicit re-ask.
+On-device translation came back in v2.1 by explicit request, rebuilt
+to avoid what sank the earlier attempt: small Firefox Translations models
+only (never a large model, 60 MB per-file cap), opt-in one-tap downloads
+within a storage budget, one pair loaded at a time, hard timeouts, and a
+crash marker that stops an old phone from crash-looping. Design and rules:
+`CLAUDE.md` → "Offline translation (on-device)".
 
 ## Known limitations / things that are deliberate, not bugs
 

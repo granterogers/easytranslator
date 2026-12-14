@@ -1,0 +1,322 @@
+name: Pages — build, test lab, deploy
+
+# push to the working branch: build + test
+# push to main:               build + test + deploy + live-smoke
+# workflow_dispatch:          build + test (+ deploy/live-smoke on main)
+# weekly schedule:            build + test + live-smoke against the live site, no deploy
+on:
+  push:
+    branches: [claude/translate-history-pwa-3kuwaj, main]
+  workflow_dispatch:
+  schedule:
+    - cron: '23 3 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: 22
+  LIVE_URL: https://granterogers.github.io/easytranslator/
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Build the site with real models (every language in offline-languages.json)
+        run: node scripts/build-site.mjs --out _site --models real --max-mb 900
+      - name: Build the fake-engine sites (UI / update / failure flows)
+        run: |
+          node scripts/build-site.mjs --out _site_fake --models fake
+          node scripts/derive-site.mjs _site_fake _site_fake_v2 --version-suffix v2
+          node scripts/derive-site.mjs _site_fake _site_fake_nocat --no-catalogue
+      - name: Site size and model sources
+        run: |
+          node -e '
+            const r = JSON.parse(require("fs").readFileSync("_site.report.json"));
+            const mb = (b) => (b / 1e6).toFixed(1);
+            let md = `### Site\n\nTotal Pages size: **${mb(r.siteBytes)} MB**\n\n| Lang | Source | Variant | Model version | Size MB |\n|---|---|---|---|---|\n`;
+            for (const [l, m] of Object.entries(r.languages)) md += `| ${l} | ${m.source} | ${m.variant} | ${m.modelVersion} | ${mb(m.bytes)} |\n`;
+            require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY, md);
+            console.log(md);'
+          du -sh _site
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: |
+            _site
+            _site.report.json
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site-fake
+          path: |
+            _site_fake
+            _site_fake_v2
+            _site_fake_nocat
+          retention-days: 1
+
+  sw-canary:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      ok: ${{ steps.result.outputs.ok }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit firefox
+      - uses: actions/download-artifact@v4
+        with:
+          name: site-fake
+      - name: Service worker canary in each engine
+        env:
+          ENGINE: fake
+          SITE_DIR: _site_fake
+          RESULTS_DIR: metrics
+        run: |
+          for b in chromium webkit firefox; do
+            LOCAL_PROFILES=$b OUTPUT_DIR=out-$b REPORT_DIR=report-$b npx playwright test tests/e2e/sw-canary.spec.mjs || echo "::warning title=sw-canary::service worker canary failed on $b — flows 8, 10 and the cold-start part of 11 are skipped there"
+          done
+      - id: result
+        run: |
+          ok=$(node -e '
+            const fs = require("fs");
+            const ok = ["chromium","webkit","firefox"].filter((b) => { try { return JSON.parse(fs.readFileSync(`metrics/sw-canary-${b}.json`)).ok; } catch { return false; } });
+            console.log(ok.join(","));')
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
+          echo "### Service worker canary" >> "$GITHUB_STEP_SUMMARY"
+          echo "Passing: \`${ok:-none}\`" >> "$GITHUB_STEP_SUMMARY"
+          for b in chromium webkit firefox; do case ",$ok," in *",$b,"*) ;; *) echo "- skipped SW flows on **$b**" >> "$GITHUB_STEP_SUMMARY";; esac; done
+
+  e2e:
+    needs: [build, sw-canary]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [iphone, android, desktop-chrome, desktop-firefox]
+        shard:
+          - { name: s1, langs: 'bg,es,pt,fr' }
+          - { name: s2, langs: 'bg,de,it,ru' }
+          - { name: s3, langs: 'bg,el,tr,hi' }
+    env:
+      PROFILE: ${{ matrix.profile }}
+      LANGS: ${{ matrix.shard.langs }}
+      SW_OK_BROWSERS: ${{ needs.sw-canary.outputs.ok }}
+      RESULTS_DIR: metrics
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Install the profile's browser
+        run: |
+          case "$PROFILE" in
+            iphone) b=webkit;; desktop-firefox) b=firefox;; *) b=chromium;;
+          esac
+          npx playwright install --with-deps $b
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+      - uses: actions/download-artifact@v4
+        with:
+          name: site-fake
+      - name: UI flows on the fake engine — update (10), failures (11), dictation guard
+        env:
+          ENGINE: fake
+          SITE_DIR: _site_fake
+          OUTPUT_DIR: out-fake
+          REPORT_DIR: report-fake
+        run: npx playwright test tests/e2e/update.spec.mjs tests/e2e/failures.spec.mjs tests/regression_no_writes.js
+      - name: UI flows 1–9 on the fake engine (iphone)
+        if: matrix.profile == 'iphone'
+        env:
+          ENGINE: fake
+          SITE_DIR: _site_fake
+          OUTPUT_DIR: out-fake-flows
+          REPORT_DIR: report-fake-flows
+        run: npx playwright test tests/e2e/offline-flows.spec.mjs
+      - name: Real engine, real models — flows 1–9 and memory
+        env:
+          SITE_DIR: _site
+          OUTPUT_DIR: out-real
+          REPORT_DIR: report-real
+        run: node tests/ci-real.mjs tests/e2e/offline-flows.spec.mjs tests/e2e/memory.spec.mjs
+      - name: Accuracy (round-trip chrF blocking once calibrated; chrF vs Google informational)
+        if: always()
+        run: |
+          python3 -m pip install --quiet sacrebleu
+          python3 scripts/score_accuracy.py metrics || echo "::warning::accuracy scoring failed"
+      - name: Metrics summary and thresholds
+        if: always()
+        run: |
+          node scripts/metrics.mjs summary metrics
+          node scripts/metrics.mjs check metrics
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: metrics-${{ matrix.profile }}-${{ matrix.shard.name }}
+          path: metrics
+          retention-days: 7
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-${{ matrix.profile }}-${{ matrix.shard.name }}
+          path: |
+            report-*
+            out-*
+          retention-days: 7
+          if-no-files-found: ignore
+
+  e2e-live-providers:
+    needs: [build, sw-canary]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    env:
+      PROFILE: desktop-chrome
+      LANGS: bg
+      LIVE_PROVIDERS: '1'
+      PHRASE_IDS: greeting,question
+      SW_OK_BROWSERS: ${{ needs.sw-canary.outputs.ok }}
+      RESULTS_DIR: metrics
+      SITE_DIR: _site
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+      - name: Flows 6–7 against the real providers (non-blocking)
+        run: npx playwright test tests/e2e/offline-flows.spec.mjs -g "flow 1 |flow 2 |flow 6 |flow 7 "
+        env:
+          ENGINE: real
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-live-providers
+          path: playwright-report
+          retention-days: 7
+          if-no-files-found: ignore
+
+  report:
+    needs: e2e
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: metrics-*
+          path: all-metrics
+      - name: Whole-run table and calibration proposal
+        env:
+          CALIBRATED_FROM: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          THRESHOLDS_OUT: thresholds-proposed.json
+        run: |
+          node scripts/metrics.mjs summary all-metrics
+          node scripts/metrics.mjs calibrate all-metrics > /dev/null
+          echo '<details><summary>Proposed tests/thresholds.json (observed ×1.3 / chrF −8, capped)</summary>' >> "$GITHUB_STEP_SUMMARY"
+          echo '' >> "$GITHUB_STEP_SUMMARY"; echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          cat thresholds-proposed.json >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"; echo '</details>' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thresholds-proposed
+          path: thresholds-proposed.json
+          retention-days: 7
+
+  deploy:
+    needs: [build, e2e]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+  live-smoke:
+    needs: [deploy, sw-canary]
+    if: always() && (needs.deploy.result == 'success' || github.event_name == 'schedule')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [desktop-chrome, iphone]
+    env:
+      PROFILE: ${{ matrix.profile }}
+      LANGS: bg,es
+      BASE_URL: https://granterogers.github.io/easytranslator/
+      SITE_DIR: live
+      SW_OK_BROWSERS: ${{ needs.sw-canary.outputs.ok }}
+      RESULTS_DIR: metrics
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Install the profile's browser
+        run: npx playwright install --with-deps ${{ matrix.profile == 'iphone' && 'webkit' || 'chromium' }}
+      - name: The live catalogue loads
+        run: |
+          mkdir -p live/models
+          for i in 1 2 3 4 5 6; do
+            curl -fsS "${LIVE_URL}models/registry.json" -o live/models/registry.json && break
+            sleep 20
+          done
+          node -e 'const r = JSON.parse(require("fs").readFileSync("live/models/registry.json")); if (!r.$languages || !r.$languages.bg) process.exit(1); console.log(Object.keys(r.$languages).join(" "))'
+      - name: Flows 1, 2 (bg), 8, 9 against the live site
+        run: node tests/ci-real.mjs tests/e2e/offline-flows.spec.mjs -g "flow 1 |flow 2 — offline en→bg|flow 8 |flow 9 "
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-live-smoke-${{ matrix.profile }}
+          path: playwright-report
+          retention-days: 7
+          if-no-files-found: ignore

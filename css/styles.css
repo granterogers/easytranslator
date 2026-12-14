@@ -645,3 +645,127 @@ button, input, select, textarea {
   .views { max-width: 640px; margin: 0 auto; width: 100%; }
   .tabbar > * { max-width: 320px; }
 }
+
+/* ---------- Offline (on-device) translation ---------- */
+
+.lang-toggle-row { position: relative; }
+
+.offline-btn {
+  position: absolute;
+  top: -1px;
+  right: 0;
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  /* progress ring while downloading: --progress is set from JS */
+  background:
+    radial-gradient(closest-side, var(--bg) 78%, transparent 80% 100%),
+    conic-gradient(var(--accent) var(--progress, 0%), var(--overlay-subtle) 0);
+}
+
+.offline-btn[hidden] { display: none; }
+.offline-btn svg { width: 18px; height: 18px; fill: var(--text-dim); display: none; }
+.offline-btn[data-state="downloadable"] .offline-icon-download,
+.offline-btn[data-state="redownload"] .offline-icon-download,
+.offline-btn[data-state="native-downloadable"] .offline-icon-download,
+.offline-btn[data-state="downloading"] .offline-icon-download { display: block; }
+.offline-btn[data-state="downloading"] svg { fill: var(--accent); }
+.offline-btn.is-tick .offline-icon-tick { display: block; fill: var(--accent); }
+.offline-btn[data-state="unsupported-device"] .offline-icon-retry { display: block; }
+.offline-btn:active svg { fill: var(--accent); }
+
+.offline-label {
+  position: absolute;
+  top: 6px;
+  right: 38px;
+  font-size: 12px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.offline-label[hidden] { display: none; }
+
+.offline-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.offline-sheet[hidden] { display: none; }
+
+.offline-sheet-panel {
+  width: 100%;
+  max-width: 520px;
+  background: var(--bg-elevated);
+  color: var(--text);
+  border-top-left-radius: var(--radius-lg);
+  border-top-right-radius: var(--radius-lg);
+  padding: 18px 18px calc(18px + var(--safe-bottom));
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.3);
+}
+
+.offline-sheet-title { margin: 0 0 12px; font-size: 15px; font-weight: 600; line-height: 1.35; }
+.offline-sheet-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.offline-sheet-row { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--text-dim); }
+.offline-sheet-row input { width: 18px; height: 18px; accent-color: var(--accent); }
+.offline-sheet-status { margin: 4px 0 0; font-size: 12px; color: var(--text-faint); }
+.offline-sheet-tip { margin: 10px 0 0; font-size: 12px; color: var(--text-dim); }
+.offline-sheet-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 16px; }
+
+.sheet-confirm-btn {
+  min-height: 40px;
+  padding: 0 16px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sheet-confirm-btn:disabled { opacity: 0.45; cursor: default; }
+
+.offline-pack-list { list-style: none; margin: 0; padding: 0; }
+
+.offline-pack {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+}
+
+.offline-pack-info { flex: 1; color: var(--text); }
+.offline-empty { font-size: 13px; color: var(--text-faint); padding: 4px 0; }
+
+.offline-update-btn {
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.offline-remove-btn {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 50%;
+  background: var(--overlay-subtle);
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.offline-usage { margin: 8px 0 0; font-size: 12px; color: var(--text-faint); }

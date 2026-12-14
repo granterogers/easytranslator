@@ -1,6 +1,6 @@
 {
   "comment": "Calibrated by scripts/metrics.mjs calibrate from a green Actions run: time/memory = observed x 1.3, chrF = observed - 8, capped at the ceilings. Re-run calibrate (see CLAUDE.md) instead of editing by hand.",
-  "calibratedFrom": "https://github.com/granterogers/easytranslator/actions/runs/49271643140",
+  "calibratedFrom": "https://github.com/granterogers/easytranslator/actions/runs/49271643140 + https://github.com/granterogers/easytranslator/actions/runs/49277827888",
   "ceilings": {
     "coldMs": 6000,
     "warmP95Ms": 400,
@@ -11,28 +11,27 @@
   },
   "profiles": {
     "android": {
-      "coldMs": 2287,
-      "warmP95Ms": 67,
-      "keystrokeP95Ms": 439,
-      "pivotP95Ms": 90
+      "coldMs": 2529,
+      "warmP95Ms": 73,
+      "keystrokeP95Ms": 479,
+      "pivotP95Ms": 94
     },
     "desktop-chrome": {
-      "coldMs": 2355,
-      "warmP95Ms": 71,
-      "keystrokeP95Ms": 479,
-      "pivotP95Ms": 90
+      "coldMs": 2496,
+      "warmP95Ms": 76,
+      "keystrokeP95Ms": 467,
+      "pivotP95Ms": 95
     },
     "desktop-firefox": {
-      "coldMs": 2002,
-      "warmP95Ms": 42,
-      "keystrokeP95Ms": 296,
-      "pivotP95Ms": 63
+      "coldMs": 2426,
+      "warmP95Ms": 56,
+      "keystrokeP95Ms": 306,
+      "pivotP95Ms": 65
     },
     "iphone": {
-      "coldMs": 2398,
-      "warmP95Ms": 101,
-      "keystrokeP95Ms": 588,
-      "pivotP95Ms": 120
+      "coldMs": 3243,
+      "warmP95Ms": 129,
+      "pivotP95Ms": 176
     }
   },
   "roundTripChrF": {
@@ -52,29 +51,36 @@
       "profile": "android",
       "lang": "bg",
       "metric": "firstLoadMB",
-      "observed": 521,
+      "observed": 519,
       "ceiling": 350
     },
     {
       "profile": "android",
       "lang": "bg",
       "metric": "pivotMB",
-      "observed": 699,
+      "observed": 701,
       "ceiling": 500
     },
     {
       "profile": "desktop-chrome",
       "lang": "bg",
       "metric": "firstLoadMB",
-      "observed": 522,
+      "observed": 510,
       "ceiling": 350
     },
     {
       "profile": "desktop-chrome",
       "lang": "bg",
       "metric": "pivotMB",
-      "observed": 698,
+      "observed": 689,
       "ceiling": 500
+    },
+    {
+      "profile": "iphone",
+      "lang": "it",
+      "metric": "keystrokeP95Ms",
+      "observed": 602,
+      "ceiling": 600
     }
   ]
 }

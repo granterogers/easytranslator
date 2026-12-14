@@ -2,7 +2,9 @@
 //
 //   node scripts/metrics.mjs summary   <dir...>   markdown table (to $GITHUB_STEP_SUMMARY when set)
 //   node scripts/metrics.mjs check     <dir...>   fail if tests/thresholds.json exists and any number is out of bounds
-//   node scripts/metrics.mjs calibrate <dir...>   write tests/thresholds.json from a green run
+//   node scripts/metrics.mjs calibrate <dir...>   write tests/thresholds.json from green runs
+//                                                 (give it the metrics of TWO or more runs: one
+//                                                 run's max understates runner-to-runner noise)
 //
 // Inputs are the JSON files tests write to test-results/metrics/
 // (flows-*, memory-*, accuracy-*). Only real-engine runs count: fake-engine
@@ -118,17 +120,21 @@ if (cmd === 'summary') {
     for (const [k, ceiling] of Object.entries(CEILINGS)) {
       if (r[k] == null) continue;
       if (r[k] > ceiling) {
-        // Already over the brief's ceiling on a green run: capping would make
-        // every run red, dropping it silently would loosen it. Record it so
+        // Already over the brief's ceiling on a run whose tests all passed:
+        // capping would make the gate flip on noise forever, dropping it
+        // silently would loosen it. Record it (for the whole profile) so
         // `check` reports it on every run until someone decides.
         unmet.push({ profile: r.profile, lang: r.lang, metric: k, observed: r[k], ceiling });
+        p[k] = 'unmet';
         continue;
       }
+      if (p[k] === 'unmet') continue;
       const v = Math.min(ceiling, Math.ceil(r[k] * 1.3));
       p[k] = Math.max(p[k] || 0, v);
     }
     if (r.roundTripChrF != null) chrf[r.lang] = Math.min(chrf[r.lang] ?? Infinity, Math.floor((r.roundTripChrF - 8) * 10) / 10);
   }
+  for (const p of Object.values(profiles)) for (const k of Object.keys(p)) if (p[k] === 'unmet') delete p[k];
   const doc = {
     comment: 'Calibrated by scripts/metrics.mjs calibrate from a green Actions run: time/memory = observed x 1.3, chrF = observed - 8, capped at the ceilings. Re-run calibrate (see CLAUDE.md) instead of editing by hand.',
     calibratedFrom: process.env.CALIBRATED_FROM || null,

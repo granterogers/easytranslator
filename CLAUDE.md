@@ -642,12 +642,20 @@ the tab for memory. Options if this needs to change: tiny everywhere
   during model loading twice, the button must show "Try again".
 - **Thresholds**: `tests/thresholds.json` (time/memory = observed × 1.3,
   round-trip chrF = observed − 8, capped at cold 6 s, warm 400 ms, typing
-  600 ms, pivot 800 ms, memory 350 MB / 500 MB pivot). To recalibrate:
-  download the `thresholds-proposed` artifact from a green run (the `report`
-  job writes it with `scripts/metrics.mjs calibrate`), review, commit it as
-  `tests/thresholds.json`. Never loosen a threshold to get a red run green.
-  Round-trip chrF is blocking; chrF vs Google is informational and skips on
-  any error/CAPTCHA/429.
+  600 ms, pivot 800 ms, memory 350 MB / 500 MB pivot), per profile. To
+  recalibrate: download the `metrics-*` artifacts of **two or more** green
+  runs and run `node scripts/metrics.mjs calibrate <dirs...>` over all of
+  them, review, commit `tests/thresholds.json`. One run is not enough — the
+  first attempt calibrated from a single run and the next run tripped on
+  plain runner noise (43 ms vs a 42 ms warm limit). The `report` job's
+  `thresholds-proposed` artifact is that single-run proposal, a starting
+  point only. A metric already observed over its ceiling on a run whose
+  tests passed is listed under `unmetCeilings` (printed by every `check`)
+  rather than capped (permanently red) or dropped (silently loosened): today
+  that is memory on Chromium (see "Memory" above) and iPhone typing p95
+  (602 ms once, the 395-character paragraph in WebKit). Never loosen a
+  threshold to get a red run green. Round-trip chrF is blocking; chrF vs
+  Google is informational and skips on any error/CAPTCHA/429.
 
 ## Non-Latin scripts show a romanized second line
 

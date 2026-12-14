@@ -79,7 +79,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium webkit firefox
+      - run: for i in 1 2 3; do npx playwright install --with-deps chromium webkit firefox && break; [ $i = 3 ] && exit 1; sleep 20; done
       - uses: actions/download-artifact@v4
         with:
           name: site-fake
@@ -133,7 +133,7 @@ jobs:
           case "$PROFILE" in
             iphone) b=webkit;; desktop-firefox) b=firefox;; *) b=chromium;;
           esac
-          npx playwright install --with-deps $b
+          for i in 1 2 3; do npx playwright install --with-deps $b && break; [ $i = 3 ] && exit 1; sleep 20; done  # apt mirrors fail transiently
       - uses: actions/download-artifact@v4
         with:
           name: site
@@ -209,7 +209,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: for i in 1 2 3; do npx playwright install --with-deps chromium && break; [ $i = 3 ] && exit 1; sleep 20; done
       - uses: actions/download-artifact@v4
         with:
           name: site
@@ -302,7 +302,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Install the profile's browser
-        run: npx playwright install --with-deps ${{ matrix.profile == 'iphone' && 'webkit' || 'chromium' }}
+        run: for i in 1 2 3; do npx playwright install --with-deps ${{ matrix.profile == 'iphone' && 'webkit' || 'chromium' }} && break; [ $i = 3 ] && exit 1; sleep 20; done
       - name: The live catalogue loads
         run: |
           mkdir -p live/models

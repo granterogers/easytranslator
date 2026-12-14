@@ -574,6 +574,21 @@ base-memory then tiny, and if the site would exceed 900 MB it switches the
 largest languages to tiny first. **Model files are never committed** — the
 build fetches them on Actions every run.
 
+**Memory — measured, and an open decision.** Bergamot 0.4.9's worker
+hard-codes `workspace: 128` and grows its WASM heap to ~440–520 MB, and it
+can't be configured without modifying the vendored files (not allowed). On
+the CI runners (Chromium, renderer RSS via CDP + `/proc`) one base-memory
+direction adds ~390 MB on top of the open app (~520 MB renderer total), and
+a pivot (two models in one worker) adds ~570 MB (~700 MB total). Tiny models
+measured locally add ~316 MB / ~536 MB pivot. So the brief's ceilings (350
+MB, 500 MB pivot) can't be met by this engine with either variant; they are
+recorded under `unmetCeilings` in `tests/thresholds.json` (reported on every
+run) rather than silently capped or dropped. Memory does go back down on
+pair changes (after five switches it stays within 20% of the first load,
+which IS enforced), and the crash marker is the backstop if a device kills
+the tab for memory. Options if this needs to change: tiny everywhere
+(less accuracy, still over for pivots), or no pivots on mobile.
+
 ## Test lab (tests/, .github/workflows/pages.yml)
 
 - `npm test` (`tests/run-local.mjs`) runs the local suite: fake-engine flows
@@ -614,6 +629,17 @@ build fetches them on Actions every run.
   ending mid-word pays the unchanged 450 ms debounce and is recorded
   separately (`endMidWordMs`). Memory is Chromium renderer RSS via CDP +
   `/proc`, total and as the engine's increase over the open app.
+- **Real-iPhone checklist** (the lab can't be a real iPhone): open the
+  live site in Safari, Add to Home Screen, launch from the icon; download
+  Bulgarian (progress ring, then tick); airplane mode; force-quit and
+  relaunch from the icon; type a brand-new sentence (Cyrillic + romanized
+  line, no error); dictate three phrases with pauses, then stop the mic
+  (each phrase resets the box, no stall); swap languages (reverse
+  direction translates); download a second language and try a pivot
+  (note "Offline translation via English"); back online, repeat an
+  offline-translated phrase and see it upgrade after ~1.5 s; Settings →
+  Offline languages shows sizes and removes cleanly. If the tab reloads
+  during model loading twice, the button must show "Try again".
 - **Thresholds**: `tests/thresholds.json` (time/memory = observed × 1.3,
   round-trip chrF = observed − 8, capped at cold 6 s, warm 400 ms, typing
   600 ms, pivot 800 ms, memory 350 MB / 500 MB pivot). To recalibrate:

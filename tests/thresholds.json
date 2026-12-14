@@ -1,0 +1,80 @@
+{
+  "comment": "Calibrated by scripts/metrics.mjs calibrate from a green Actions run: time/memory = observed x 1.3, chrF = observed - 8, capped at the ceilings. Re-run calibrate (see CLAUDE.md) instead of editing by hand.",
+  "calibratedFrom": "https://github.com/granterogers/easytranslator/actions/runs/49271643140",
+  "ceilings": {
+    "coldMs": 6000,
+    "warmP95Ms": 400,
+    "keystrokeP95Ms": 600,
+    "pivotP95Ms": 800,
+    "firstLoadMB": 350,
+    "pivotMB": 500
+  },
+  "profiles": {
+    "android": {
+      "coldMs": 2287,
+      "warmP95Ms": 67,
+      "keystrokeP95Ms": 439,
+      "pivotP95Ms": 90
+    },
+    "desktop-chrome": {
+      "coldMs": 2355,
+      "warmP95Ms": 71,
+      "keystrokeP95Ms": 479,
+      "pivotP95Ms": 90
+    },
+    "desktop-firefox": {
+      "coldMs": 2002,
+      "warmP95Ms": 42,
+      "keystrokeP95Ms": 296,
+      "pivotP95Ms": 63
+    },
+    "iphone": {
+      "coldMs": 2398,
+      "warmP95Ms": 101,
+      "keystrokeP95Ms": 588,
+      "pivotP95Ms": 120
+    }
+  },
+  "roundTripChrF": {
+    "bg": 85.2,
+    "de": 76.1,
+    "el": 80.9,
+    "es": 76.2,
+    "fr": 78.7,
+    "hi": 71.7,
+    "it": 82.6,
+    "pt": 80.7,
+    "ru": 74.9,
+    "tr": 65.5
+  },
+  "unmetCeilings": [
+    {
+      "profile": "android",
+      "lang": "bg",
+      "metric": "firstLoadMB",
+      "observed": 521,
+      "ceiling": 350
+    },
+    {
+      "profile": "android",
+      "lang": "bg",
+      "metric": "pivotMB",
+      "observed": 699,
+      "ceiling": 500
+    },
+    {
+      "profile": "desktop-chrome",
+      "lang": "bg",
+      "metric": "firstLoadMB",
+      "observed": 522,
+      "ceiling": 350
+    },
+    {
+      "profile": "desktop-chrome",
+      "lang": "bg",
+      "metric": "pivotMB",
+      "observed": 698,
+      "ceiling": 500
+    }
+  ]
+}

@@ -700,6 +700,10 @@ Revisit only if real devices are seen killing the tab during model load.
   → `report` → `pages-artifact` → `deploy` (main only; upload and deploy are separate jobs so a failed deploy re-runs alone against one artifact, and only `deploy` holds the `pages` concurrency slot) → `live-smoke` (flows 1, 2, 8, 9
   against the live URL on desktop-chrome and iphone). Weekly schedule: test
   + live-smoke, no deploy.
+- Browser installs: apt is given connection timeouts/retries
+  (`/etc/apt/apt.conf.d/99-ci-timeouts`) and each `playwright install`
+  attempt is capped at 7 min (3 attempts) — a stalled Ubuntu mirror twice
+  hung the whole 20-minute sw-canary job before any test ran.
 - **Metrics**: cold / warm / pivot are the engine's own timings
   (`window.__offlineTestHooks.timings`, i.e. engine call durations).
   Typing is last keystroke → final translation for phrases ending on a

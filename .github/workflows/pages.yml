@@ -72,7 +72,7 @@ jobs:
   sw-canary:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     outputs:
       ok: ${{ steps.result.outputs.ok }}
     steps:
@@ -82,7 +82,11 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm ci
-      - run: for i in 1 2 3; do npx playwright install --with-deps chromium webkit firefox && break; [ $i = 3 ] && exit 1; sleep 20; done
+      # A stalled Ubuntu mirror once hung this for the whole job: apt now times
+      # out stalled connections itself, and each attempt is capped at 7 min.
+      - run: |
+          echo 'Acquire::http::Timeout "30"; Acquire::https::Timeout "30"; Acquire::Retries "5";' | sudo tee /etc/apt/apt.conf.d/99-ci-timeouts > /dev/null
+          for i in 1 2 3; do timeout -k 20 420 npx playwright install --with-deps chromium webkit firefox && break; [ $i = 3 ] && exit 1; sudo pkill -f apt-get || true; sleep 20; done
       - uses: actions/download-artifact@v4
         with:
           name: site-fake
@@ -109,7 +113,7 @@ jobs:
   e2e:
     needs: [build, sw-canary]
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -136,7 +140,8 @@ jobs:
           case "$PROFILE" in
             iphone) b=webkit;; desktop-firefox) b=firefox;; *) b=chromium;;
           esac
-          for i in 1 2 3; do npx playwright install --with-deps $b && break; [ $i = 3 ] && exit 1; sleep 20; done  # apt mirrors fail transiently
+          echo 'Acquire::http::Timeout "30"; Acquire::https::Timeout "30"; Acquire::Retries "5";' | sudo tee /etc/apt/apt.conf.d/99-ci-timeouts > /dev/null
+          for i in 1 2 3; do timeout -k 20 420 npx playwright install --with-deps $b && break; [ $i = 3 ] && exit 1; sudo pkill -f apt-get || true; sleep 20; done  # apt mirrors fail transiently
       - uses: actions/download-artifact@v4
         with:
           name: site
@@ -194,7 +199,7 @@ jobs:
   e2e-live-providers:
     needs: [build, sw-canary]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     continue-on-error: true
     env:
       PROFILE: desktop-chrome
@@ -212,7 +217,9 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm ci
-      - run: for i in 1 2 3; do npx playwright install --with-deps chromium && break; [ $i = 3 ] && exit 1; sleep 20; done
+      - run: |
+          echo 'Acquire::http::Timeout "30"; Acquire::https::Timeout "30"; Acquire::Retries "5";' | sudo tee /etc/apt/apt.conf.d/99-ci-timeouts > /dev/null
+          for i in 1 2 3; do timeout -k 20 420 npx playwright install --with-deps chromium && break; [ $i = 3 ] && exit 1; sudo pkill -f apt-get || true; sleep 20; done
       - uses: actions/download-artifact@v4
         with:
           name: site
@@ -299,7 +306,7 @@ jobs:
     needs: [deploy, sw-canary]
     if: always() && (needs.deploy.result == 'success' || github.event_name == 'schedule')
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -320,7 +327,9 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Install the profile's browser
-        run: for i in 1 2 3; do npx playwright install --with-deps ${{ matrix.profile == 'iphone' && 'webkit' || 'chromium' }} && break; [ $i = 3 ] && exit 1; sleep 20; done
+        run: |
+          echo 'Acquire::http::Timeout "30"; Acquire::https::Timeout "30"; Acquire::Retries "5";' | sudo tee /etc/apt/apt.conf.d/99-ci-timeouts > /dev/null
+          for i in 1 2 3; do timeout -k 20 420 npx playwright install --with-deps ${{ matrix.profile == 'iphone' && 'webkit' || 'chromium' }} && break; [ $i = 3 ] && exit 1; sudo pkill -f apt-get || true; sleep 20; done
       - name: The live catalogue loads
         run: |
           mkdir -p live/models

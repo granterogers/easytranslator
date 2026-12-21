@@ -782,7 +782,12 @@ Revisit only if real devices are seen killing the tab during model load.
   rather than capped (permanently red) or dropped (silently loosened): today
   that is memory on Chromium (see "Memory" above) and iPhone typing p95
   (602 ms once, the 395-character paragraph in WebKit). Never loosen a
-  threshold to get a red run green. Round-trip chrF is blocking; chrF vs
+  threshold to get a red run green — not on your own. The owner can, and
+  did once: in v3.1.2 they raised the through-English (pivot) p95 limit to
+  150 ms for android and desktop-firefox, after three runs in a row
+  measured 105–109 ms against limits of 94 / 65 ms with every test
+  passing. That lives under `manualOverrides` in `tests/thresholds.json`,
+  and `calibrate` never sets a limit below one. Round-trip chrF is blocking; chrF vs
   Google is informational and skips on any error/CAPTCHA/429.
 
 ## Non-Latin scripts show a romanized second line

@@ -135,6 +135,16 @@ if (cmd === 'summary') {
     if (r.roundTripChrF != null) chrf[r.lang] = Math.min(chrf[r.lang] ?? Infinity, Math.floor((r.roundTripChrF - 8) * 10) / 10);
   }
   for (const p of Object.values(profiles)) for (const k of Object.keys(p)) if (p[k] === 'unmet') delete p[k];
+  // Limits the owner set by hand (`manualOverrides`) survive recalibration:
+  // a limit is never calibrated below one of them.
+  let manualOverrides = null;
+  if (existsSync(THRESHOLDS)) {
+    try { manualOverrides = JSON.parse(readFileSync(THRESHOLDS, 'utf8')).manualOverrides || null; } catch { /* none */ }
+  }
+  for (const [profile, limits] of Object.entries((manualOverrides && manualOverrides.profiles) || {})) {
+    const p = (profiles[profile] ||= {});
+    for (const [k, v] of Object.entries(limits)) p[k] = Math.max(p[k] || 0, v);
+  }
   const doc = {
     comment: 'Calibrated by scripts/metrics.mjs calibrate from a green Actions run: time/memory = observed x 1.3, chrF = observed - 8, capped at the ceilings. Re-run calibrate (see CLAUDE.md) instead of editing by hand.',
     calibratedFrom: process.env.CALIBRATED_FROM || null,
@@ -142,6 +152,7 @@ if (cmd === 'summary') {
     profiles,
     roundTripChrF: chrf,
     unmetCeilings: unmet,
+    ...(manualOverrides ? { manualOverrides } : {}),
   };
   writeFileSync(process.env.THRESHOLDS_OUT || THRESHOLDS, `${JSON.stringify(doc, null, 2)}\n`);
   console.log(JSON.stringify(doc, null, 2));

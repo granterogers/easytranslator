@@ -14,7 +14,7 @@
       "coldMs": 2529,
       "warmP95Ms": 73,
       "keystrokeP95Ms": 479,
-      "pivotP95Ms": 94
+      "pivotP95Ms": 150
     },
     "desktop-chrome": {
       "coldMs": 2496,
@@ -26,7 +26,7 @@
       "coldMs": 2426,
       "warmP95Ms": 56,
       "keystrokeP95Ms": 306,
-      "pivotP95Ms": 65
+      "pivotP95Ms": 150
     },
     "iphone": {
       "coldMs": 3243,
@@ -82,5 +82,16 @@
       "observed": 602,
       "ceiling": 600
     }
-  ]
+  ],
+  "manualOverrides": {
+    "reason": "Raised by the owner (v3.1.2): the through-English (pivot) p95 measured 105-109 ms on android and 106 ms on desktop-firefox on three consecutive runs whose tests all passed, against limits of 94 / 65 ms calibrated from faster runners. calibrate never sets these lower.",
+    "profiles": {
+      "android": {
+        "pivotP95Ms": 150
+      },
+      "desktop-firefox": {
+        "pivotP95Ms": 150
+      }
+    }
+  }
 }

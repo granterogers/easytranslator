@@ -15,7 +15,7 @@
 //
 // Keep APP_VERSION in sync with js/version.js (this file can't import it —
 // it runs as a classic worker script, not a module) — bump both on deploy.
-const APP_VERSION = '3.0.2';
+const APP_VERSION = '3.1.0';
 const CACHE_PREFIX = 'translate-history-v';
 const CACHE_NAME = `${CACHE_PREFIX}${APP_VERSION}`;
 const MODELS_CACHE = 'offline-models-v1';
@@ -29,6 +29,7 @@ const APP_SHELL = [
   './js/api.js',
   './js/version.js',
   './js/transliterate.js',
+  './js/data/pinyin.json', // Chinese romanization when offline (~40 KB compressed)
   './js/dictionary.js',
   './js/diag.js',
   './js/offline/index.js',
@@ -103,13 +104,16 @@ self.addEventListener('fetch', (event) => {
   const rel = url.pathname.startsWith(base) ? url.pathname.slice(base.length) : null;
   if (rel !== null && (rel.startsWith('models/v1/') || rel.startsWith('vendor/bergamot/'))) {
     if (request.headers.has('range')) return; // leave Range requests to the browser
-    // An explicit download (js/offline/storage.js asks for `no-store`) goes
-    // straight to the network: it verifies and stores the file itself, and
-    // passing a 30 MB stream through this worker only adds a place for a
-    // dropped connection to fail differently (Safari reports it as a page
-    // error). Everything else — the engine loading installed files — is
+    // An explicit download (js/offline/storage.js adds `download=1`, and
+    // asks for `no-store`) goes straight to the network: it verifies and
+    // stores the file itself, and passing a 30 MB stream through this
+    // worker only adds a place for a dropped connection to fail differently
+    // (Safari reports it as a page error) — and, in Chromium, an update
+    // waiting behind those long fetches might never activate. The marker
+    // is what's checked: Chromium can report a no-store request here as
+    // 'reload'. Everything else — the engine loading installed files — is
     // served from the cache here.
-    if (request.cache === 'no-store') return;
+    if (url.searchParams.has('download') || request.cache === 'no-store') return;
     event.respondWith(offlineAsset(request));
     return;
   }

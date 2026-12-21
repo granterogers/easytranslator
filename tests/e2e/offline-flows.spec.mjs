@@ -6,7 +6,7 @@ import { test, expect } from '@playwright/test';
 import { startServer } from '../serve.mjs';
 import {
   ENGINE, SITE_DIR, LANGS, PROFILE, PHRASES, NON_LATIN, ROMANIZED, LANGUAGE_NAMES,
-  mockProviders, mockTranslate, humanType, tap, openApp, useFakeEngineIfNeeded, setPair, clearInput,
+  mockProviders, mockTranslate, humanType, tap, openApp, useFakeEngineIfNeeded, setPair, chooseLanguage, clearInput,
   settledResult, watchResults, seenResults, historyRows, hooks, downloadViaUi, waitWarm,
   instrumentNoWrites, dictate, writeCount, saveMetrics, p95, packMB, openSite, LIVE_PROVIDERS, setNetwork,
 } from '../helpers.mjs';
@@ -273,12 +273,12 @@ test(`flow 5 — swap, restore, change target (${LANGS[0]})`, async () => {
 
   // A target that isn't installed: the button reflects it.
   const notInstalled = ['es', 'de', 'fr', 'it', 'pt'].find((c) => !LANGS.includes(c)) || 'tr';
-  await page.selectOption('#targetLang', notInstalled);
+  await chooseLanguage(page, 'target', notInstalled);
   await expect(page.getByTestId('offline-download')).toBeVisible();
   await expect(page.getByTestId('offline-download')).toHaveAttribute('data-state', 'downloadable');
-  await page.selectOption('#targetLang', 'ja'); // no pack exists for Japanese
+  await chooseLanguage(page, 'target', 'ja'); // no pack exists for Japanese
   await expect(page.getByTestId('offline-download')).toBeHidden();
-  await page.selectOption('#targetLang', lang);
+  await chooseLanguage(page, 'target', lang);
   await expect(page.getByTestId('offline-download')).toBeHidden();
   await waitWarm(page, 'en', lang, 5000);
 });

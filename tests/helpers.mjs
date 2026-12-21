@@ -17,7 +17,7 @@ export const PROFILE = process.env.PROFILE || 'local';
 export const RESULTS_DIR = path.resolve(ROOT, process.env.RESULTS_DIR || 'test-results/metrics');
 
 export const NON_LATIN = { bg: /[Ѐ-ӿ]/, ru: /[Ѐ-ӿ]/, el: /[Ͱ-Ͽἀ-῿]/, hi: /[ऀ-ॿ]/ };
-export const ROMANIZED = new Set(['bg', 'ru', 'el']);
+export const ROMANIZED = new Set(['bg', 'ru', 'el', 'hi']);
 export const LANGUAGE_NAMES = { bg: 'Bulgarian', es: 'Spanish', pt: 'Portuguese', fr: 'French', de: 'German', it: 'Italian', ru: 'Russian', el: 'Greek', tr: 'Turkish', hi: 'Hindi', en: 'English' };
 
 // BASE_URL: run against a deployed site (live-smoke) instead of a local
@@ -64,10 +64,18 @@ const DEV = 'अआइईउऊएऐओऔकखगघचछजझटठडढ�
 // Deterministic "network" translation, deliberately different from the fake
 // engine's output so a test can tell which one is on screen.
 export function mockTranslate(text, target) {
+  if (target === 'th') return 'สวัสดี';
+  if (target === 'zh') return '你好';
   const map = target === 'bg' || target === 'ru' ? CYR : target === 'el' ? GRK : target === 'hi' ? DEV : null;
   if (map) return `${text.replace(/[a-z]/gi, (ch) => map[(ch.toLowerCase().charCodeAt(0) * 7) % map.length])} ✓`;
   return `${text.split('').reverse().join('')} (${target})`;
 }
+
+// Offered by the mocked LibreTranslate /languages list besides LANGUAGE_NAMES.
+const EXTRA_MOCK_LANGUAGES = [
+  { code: 'pb', name: 'Portuguese (Brazil)' }, { code: 'ja', name: 'Japanese' },
+  { code: 'th', name: 'Thai' }, { code: 'zh', name: 'Chinese' },
+];
 
 // ---------- Network on/off ----------
 //
@@ -111,6 +119,8 @@ function pageMockScript() {
   const GRK = 'αβγδεζηθικλμνξοπρστυφχψωάέή';
   const DEV = 'अआइईउऊएऐओऔकखगघचछजझटठडढतथदधनपफबभमयरलवशसह';
   const mock = (text, target) => {
+    if (target === 'th') return 'สวัสดี';
+    if (target === 'zh') return '你好';
     const map = target === 'bg' || target === 'ru' ? CYR : target === 'el' ? GRK : target === 'hi' ? DEV : null;
     if (map) return `${text.replace(/[a-z]/gi, (ch) => map[(ch.toLowerCase().charCodeAt(0) * 7) % map.length])} ✓`;
     return `${text.split('').reverse().join('')} (${target})`;
@@ -129,7 +139,13 @@ function pageMockScript() {
     if (cfg.offline || cfg.fail) throw new TypeError('Load failed');
     if (url.host === 'translate.googleapis.com') {
       const text = url.searchParams.get('q') || '';
-      return json([[[mock(text, url.searchParams.get('tl')), text, null, null]], null, url.searchParams.get('sl')]);
+      const tl = url.searchParams.get('tl');
+      const sl = url.searchParams.get('sl');
+      const dt = url.searchParams.getAll('dt');
+      if (dt.length === 1 && dt[0] === 'rm') return json([[[null, null, null, sl === 'th' ? 'sawatdi' : '']], null, sl]);
+      const segs = [[mock(text, tl), text, null, null]];
+      if (dt.includes('rm') && tl === 'th') segs.push([null, null, 'sawatdi']);
+      return json([segs, null, sl]);
     }
     if (url.host === 'api.mymemory.translated.net') {
       const text = url.searchParams.get('q') || '';
@@ -144,7 +160,7 @@ function pageMockScript() {
 
 async function pushPageMock(context, st) {
   const cfg = { enabled: Boolean(st.mock) && !LIVE_PROVIDERS, delayMs: st.mock ? st.mock.delayMs : 0, fail: st.mock ? st.mock.fail : false, offline: st.offline };
-  const languages = Object.entries(LANGUAGE_NAMES).map(([code, name]) => ({ code, name })).concat([{ code: 'pb', name: 'Portuguese (Brazil)' }, { code: 'ja', name: 'Japanese' }]);
+  const languages = Object.entries(LANGUAGE_NAMES).map(([code, name]) => ({ code, name })).concat(EXTRA_MOCK_LANGUAGES);
   if (!st.scriptAdded) {
     await context.addInitScript(`window.__providerMockLanguages = ${JSON.stringify(languages)};`);
     st.scriptAdded = true;
@@ -174,7 +190,14 @@ export async function mockProviders(context, { delayMs = 0, fail = false } = {})
     if (url.host === 'translate.googleapis.com') {
       const text = url.searchParams.get('q') || '';
       const tl = url.searchParams.get('tl');
-      return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify([[[mockTranslate(text, tl), text, null, null]], null, url.searchParams.get('sl')]) });
+      const sl = url.searchParams.get('sl');
+      const dt = url.searchParams.getAll('dt');
+      const reply = (body) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
+      // Romanization-only request (fetchRomanization) and dt=rm's extra segment.
+      if (dt.length === 1 && dt[0] === 'rm') return reply([[[null, null, null, sl === 'th' ? 'sawatdi' : '']], null, sl]);
+      const segs = [[mockTranslate(text, tl), text, null, null]];
+      if (dt.includes('rm') && tl === 'th') segs.push([null, null, 'sawatdi']);
+      return reply([segs, null, sl]);
     }
     if (url.host === 'api.mymemory.translated.net') {
       const text = url.searchParams.get('q') || '';
@@ -183,7 +206,7 @@ export async function mockProviders(context, { delayMs = 0, fail = false } = {})
     }
     // LibreTranslate mirrors
     if (url.pathname.endsWith('/languages')) {
-      return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(Object.entries(LANGUAGE_NAMES).map(([code, name]) => ({ code, name })).concat([{ code: 'pb', name: 'Portuguese (Brazil)' }, { code: 'ja', name: 'Japanese' }])) });
+      return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(Object.entries(LANGUAGE_NAMES).map(([code, name]) => ({ code, name })).concat(EXTRA_MOCK_LANGUAGES)) });
     }
     if (route.request().method() === 'OPTIONS') {
       return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, GET' } });
@@ -227,10 +250,26 @@ export async function useFakeEngineIfNeeded(context, spec = {}) {
   await context.addInitScript((s) => { window.__offlineTestConfig = { fakeEngine: s }; }, spec);
 }
 
+// Picks a language the way a person would: from the dropdown's short list
+// if it's there, otherwise "More languages…" and a tap in the full list.
+export async function chooseLanguage(page, which, code) {
+  const select = which === 'source' ? '#sourceLang' : '#targetLang';
+  if (await page.locator(`${select} option[value="${code}"]`).count()) {
+    await page.selectOption(select, code);
+    return;
+  }
+  await page.selectOption(select, '__more');
+  const sheet = page.getByTestId('lang-sheet');
+  await expect(sheet).toBeVisible();
+  await tap(page, sheet.getByTestId(`lang-option-${code}`));
+  await expect(sheet).toBeHidden();
+  await expect(page.locator(select)).toHaveValue(code);
+}
+
 export async function setPair(page, source, target) {
   if (await page.locator('#langRow').isHidden()) await tap(page, page.locator('#langToggleBtn'));
-  if ((await page.inputValue('#sourceLang')) !== source) await page.selectOption('#sourceLang', source);
-  if ((await page.inputValue('#targetLang')) !== target) await page.selectOption('#targetLang', target);
+  if ((await page.inputValue('#sourceLang')) !== source) await chooseLanguage(page, 'source', source);
+  if ((await page.inputValue('#targetLang')) !== target) await chooseLanguage(page, 'target', target);
 }
 
 export async function clearInput(page) {

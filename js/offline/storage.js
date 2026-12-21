@@ -330,6 +330,17 @@ let streamingPut = typeof ReadableStream === 'function';
 // One attempt at one file: fetch → hash + count while streaming into the
 // cache → verify → keep or delete. `onBytes(n)` reports progress, and is
 // called with a negative number to take back a failed attempt's bytes.
+// An explicit download asks the network directly: sw.js lets any request
+// carrying this marker straight through (the cache key stays the plain
+// URL). `cache: 'no-store'` alone isn't a reliable signal — Chromium
+// reports such requests to the worker as 'reload' when DevTools-style
+// interception is on, and then every 30 MB file streamed through the
+// worker (which also kept a pending update from activating).
+export const DOWNLOAD_MARKER = 'download=1';
+function downloadUrl(url) {
+  return `${url}${url.includes('?') ? '&' : '?'}${DOWNLOAD_MARKER}`;
+}
+
 async function fetchStoreOnce(file, cache, onBytes, signal) {
   const ctrl = new AbortController();
   const onOuterAbort = () => ctrl.abort();
@@ -352,7 +363,7 @@ async function fetchStoreOnce(file, cache, onBytes, signal) {
   };
   armStall();
   try {
-    const res = await fetch(file.name, { cache: 'no-store', credentials: 'omit', signal: ctrl.signal });
+    const res = await fetch(downloadUrl(file.name), { cache: 'no-store', credentials: 'omit', signal: ctrl.signal });
     fetched = true;
     if (!res.ok) throw new DownloadError('http', `The server answered ${res.status}`, { status: res.status });
     const headers = { 'Content-Type': res.headers.get('Content-Type') || 'application/octet-stream' };
@@ -360,6 +371,10 @@ async function fetchStoreOnce(file, cache, onBytes, signal) {
     let body;
     if (streamingPut && res.body && res.body.getReader) {
       const reader = res.body.getReader();
+      // A dropped connection errors the source; the failure is reported
+      // through pull()/cache.put below, so these two copies of it must not
+      // surface as unhandled rejections (Firefox: "Error in input stream").
+      reader.closed.catch(() => {});
       body = new ReadableStream({
         async pull(controller) {
           const { done, value } = await reader.read();
@@ -367,7 +382,7 @@ async function fetchStoreOnce(file, cache, onBytes, signal) {
           count(value);
           controller.enqueue(value);
         },
-        cancel(reason) { return reader.cancel(reason); },
+        cancel(reason) { return reader.cancel(reason).catch(() => {}); },
       });
     } else {
       const chunks = [];
@@ -451,7 +466,7 @@ async function ensureVendorFiles(cache, { signal, log = () => {} } = {}) {
         if (navigator.onLine === false && !(await waitForOnline(ONLINE_WAIT_MS, signal))) {
           throw new DownloadError('offline', 'This device is offline');
         }
-        const res = await fetch(url, { cache: 'no-store', signal });
+        const res = await fetch(downloadUrl(url), { cache: 'no-store', signal });
         if (!res.ok) throw new DownloadError('http', `The server answered ${res.status}`, { status: res.status, file: rel });
         await cache.put(url, res);
         break;

@@ -1,6 +1,6 @@
 import * as db from './db.js';
 import * as api from './api.js';
-import { transliterateFor } from './transliterate.js';
+import { romanizationFor, needsRomanization, loadRomanizationData } from './transliterate.js';
 import { hasDictionary, translateWithDictionary } from './dictionary.js';
 import { APP_VERSION } from './version.js';
 import * as diag from './diag.js';
@@ -66,6 +66,7 @@ const el = {
   tabBtns: Array.from(document.querySelectorAll('.tab-btn[data-target]')),
   toast: $('toast'),
   versionTag: $('versionTag'),
+  langSheet: $('langSheet'),
   offlineBtn: $('offlineBtn'),
   offlineLabel: $('offlineLabel'),
   offlineSheet: $('offlineSheet'),
@@ -81,6 +82,13 @@ const el = {
 const LAST_TARGET_KEY = 'lt_last_target';
 const RECENT_LANGUAGES_KEY = 'lt_recent_languages';
 const MAX_RECENT_LANGUAGES = 8;
+// The dropdowns show a short list, not all ~50 languages: downloaded ones
+// first, then a few recently used, then these. "More languages…" at the
+// bottom opens the full, searchable list (#langSheet).
+const POPULAR_LANGUAGES = ['en', 'es', 'fr', 'de', 'zh', 'pt'];
+const MAX_RECENT_SHOWN = 4;
+const MORE_LANGUAGES = '__more';
+const OFFLINE_PACKS_KEY = 'lt_offline_packs'; // written by js/offline/storage.js
 
 let languages = [];
 let languageNames = new Map();
@@ -161,46 +169,184 @@ function recordRecentLanguages(...codes) {
   localStorage.setItem(RECENT_LANGUAGES_KEY, JSON.stringify(recent.slice(0, MAX_RECENT_LANGUAGES)));
 }
 
-// Stable sort (ties keep their original relative order) — recently-used
-// codes bubble to the top, in recency order; everything else stays in
-// whatever order the source list already had (alphabetical by name).
-function sortByRecentlyUsed(list) {
-  const recent = getRecentLanguages();
-  const rank = new Map(recent.map((code, i) => [code, i]));
-  return [...list].sort((a, b) => {
-    const ra = rank.has(a.code) ? rank.get(a.code) : Infinity;
-    const rb = rank.has(b.code) ? rank.get(b.code) : Infinity;
-    return ra - rb;
-  });
+// Languages with an offline pack on this device, read straight from the
+// record js/offline/storage.js keeps, so the first render (before the
+// offline module has loaded) already lists them at the top.
+function downloadedLanguages() {
+  let packs = {};
+  try { packs = JSON.parse(localStorage.getItem(OFFLINE_PACKS_KEY) || '{}') || {}; } catch (_) { /* none */ }
+  return Object.keys(packs).filter((c) => languageNames.has(c) && c !== 'auto').sort(byLanguageName);
+}
+
+function byLanguageName(a, b) {
+  return (languageNames.get(a) || a).localeCompare(languageNames.get(b) || b);
+}
+
+// The short list one dropdown shows, as [label, codes] groups. The
+// currently selected language is always in it (added to Recent if it
+// wouldn't otherwise be), so the select can always show its own value.
+function shortListGroups(selected) {
+  const seen = new Set();
+  const take = (codes, limit = Infinity) => {
+    const picked = codes.filter((c) => languageNames.has(c) && c !== 'auto' && !seen.has(c)).slice(0, limit);
+    picked.forEach((c) => seen.add(c));
+    return picked;
+  };
+  const downloaded = take(downloadedLanguages());
+  const recent = take(getRecentLanguages(), MAX_RECENT_SHOWN);
+  if (selected && selected !== 'auto' && languageNames.has(selected) && !seen.has(selected)) {
+    recent.unshift(selected);
+    seen.add(selected);
+  }
+  const popular = take(POPULAR_LANGUAGES);
+  return [['Downloaded', downloaded], ['Recent', recent], ['Popular', popular]].filter(([, codes]) => codes.length);
+}
+
+function shortListHtml(selected, withAuto) {
+  const option = (c) => `<option value="${c}">${escapeHtml(languageNames.get(c))}</option>`;
+  let html = withAuto ? '<option value="auto">Detect language</option>' : '';
+  for (const [label, codes] of shortListGroups(selected)) {
+    html += `<optgroup label="${label}">${codes.map(option).join('')}</optgroup>`;
+  }
+  return `${html}<option value="${MORE_LANGUAGES}">More languages…</option>`;
 }
 
 function renderLanguageOptions(list) {
-  languages = sortByRecentlyUsed(list);
+  languages = [...list].sort((a, b) => a.name.localeCompare(b.name));
   languageNames = new Map(list.map((l) => [l.code, l.name]));
   languageNames.set('auto', 'Detect language');
-
-  const targetOptions = languages.map((l) => `<option value="${l.code}">${l.name}</option>`).join('');
-  el.sourceLang.innerHTML = `<option value="auto">Detect language</option>` + targetOptions;
-  el.targetLang.innerHTML = targetOptions;
 }
+
+// Rebuilds both short lists around the given selection and selects it.
+// Every path that changes a language goes through here, because a select
+// can only show a value it has an option for.
+function setLanguages(source, target) {
+  el.sourceLang.innerHTML = shortListHtml(source, true);
+  el.targetLang.innerHTML = shortListHtml(target, false);
+  el.sourceLang.value = source;
+  el.targetLang.value = target;
+  el.sourceLang.dataset.value = source;
+  el.targetLang.dataset.value = target;
+}
+
+const currentSource = () => el.sourceLang.dataset.value || el.sourceLang.value;
+const currentTarget = () => el.targetLang.dataset.value || el.targetLang.value;
 
 // First-ever render on launch: source always starts on English, target
 // restores the last-used one (or a sensible guess).
 function applyLanguageDefaults() {
-  el.sourceLang.value = languageNames.has('en') ? 'en' : 'auto';
-  el.targetLang.value = computeFallbackTarget();
+  setLanguages(languageNames.has('en') ? 'en' : 'auto', computeFallbackTarget());
 }
 
 // Re-rendering the option list later (background upgrade from the live
-// server list) shouldn't yank the language the user is already looking
-// at out from under them.
+// server list, a pack downloaded or removed, a new recent language)
+// shouldn't yank the language the user is already looking at out from
+// under them.
 function refreshLanguageOptions(list) {
-  const prevSource = el.sourceLang.value;
-  const prevTarget = el.targetLang.value;
+  const prevSource = currentSource();
+  const prevTarget = currentTarget();
   renderLanguageOptions(list);
-  el.sourceLang.value = languageNames.has(prevSource) ? prevSource : (languageNames.has('en') ? 'en' : 'auto');
-  el.targetLang.value = languageNames.has(prevTarget) ? prevTarget : computeFallbackTarget();
+  const source = languageNames.has(prevSource) ? prevSource : (languageNames.has('en') ? 'en' : 'auto');
+  const target = languageNames.has(prevTarget) && prevTarget !== 'auto' ? prevTarget : computeFallbackTarget();
+  setLanguages(source, target);
   notifyOfflinePairChange(); // the live list's codes can differ, so the pair itself may have changed
+}
+
+// ---------- Full language list (#langSheet) ----------
+//
+// Opened by "More languages…". A bottom sheet with every language A–Z, a
+// search box, and the downloaded ones marked. Picking one selects it (and
+// records it as recent, so it's in the short list next time).
+function openLanguageSheet(kind) {
+  const sheet = el.langSheet;
+  const selected = kind === 'source' ? currentSource() : currentTarget();
+  const downloaded = new Set(downloadedLanguages());
+  sheet.textContent = '';
+
+  const panel = document.createElement('div');
+  panel.className = 'lang-sheet-panel';
+  panel.setAttribute('role', 'dialog');
+  panel.setAttribute('aria-modal', 'true');
+  panel.setAttribute('aria-labelledby', 'langSheetTitle');
+
+  const head = document.createElement('div');
+  head.className = 'lang-sheet-head';
+  const title = document.createElement('p');
+  title.id = 'langSheetTitle';
+  title.className = 'lang-sheet-title';
+  title.textContent = kind === 'source' ? 'Translate from' : 'Translate to';
+  const done = document.createElement('button');
+  done.type = 'button';
+  done.className = 'text-btn';
+  done.textContent = 'Done';
+  done.dataset.testid = 'lang-sheet-close';
+  head.append(title, done);
+
+  const search = document.createElement('input');
+  search.type = 'search';
+  search.className = 'lang-sheet-search';
+  search.placeholder = 'Search languages';
+  search.autocomplete = 'off';
+  search.setAttribute('aria-label', 'Search languages');
+  search.dataset.testid = 'lang-sheet-search';
+
+  const list = document.createElement('ul');
+  list.className = 'lang-sheet-list';
+  list.dataset.testid = 'lang-sheet-list';
+  const entries = (kind === 'source' ? [{ code: 'auto', name: 'Detect language' }] : []).concat(languages);
+  for (const { code, name } of entries) {
+    const li = document.createElement('li');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'lang-sheet-item';
+    btn.dataset.code = code;
+    btn.dataset.testid = `lang-option-${code}`;
+    if (code === selected) btn.setAttribute('aria-current', 'true');
+    const label = document.createElement('span');
+    label.textContent = name;
+    btn.appendChild(label);
+    if (downloaded.has(code)) {
+      const badge = document.createElement('span');
+      badge.className = 'lang-sheet-badge';
+      badge.textContent = 'Downloaded';
+      btn.appendChild(badge);
+    }
+    li.appendChild(btn);
+    list.appendChild(li);
+  }
+
+  const close = () => {
+    sheet.hidden = true;
+    sheet.textContent = '';
+    document.removeEventListener('keydown', onKey);
+  };
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  done.addEventListener('click', close);
+  sheet.onclick = (e) => { if (e.target === sheet) close(); };
+  search.addEventListener('input', () => {
+    const q = search.value.trim().toLowerCase();
+    for (const btn of list.querySelectorAll('.lang-sheet-item')) {
+      btn.parentElement.hidden = Boolean(q) && !btn.textContent.toLowerCase().includes(q);
+    }
+  });
+  list.addEventListener('click', (e) => {
+    const btn = e.target.closest('.lang-sheet-item');
+    if (!btn) return;
+    close();
+    const code = btn.dataset.code;
+    if (kind === 'source') setLanguages(code, currentTarget());
+    else setLanguages(currentSource(), code);
+    onLangChange(code);
+  });
+
+  panel.append(head, search, list);
+  sheet.appendChild(panel);
+  sheet.hidden = false;
+  // Bring the current language into view by scrolling the list itself
+  // (scrollIntoView could also scroll the page behind the sheet on iOS).
+  const current = list.querySelector('[aria-current="true"]');
+  if (current) list.scrollTop = Math.max(0, current.parentElement.offsetTop - list.clientHeight / 2);
 }
 
 // Only the target language is remembered across launches — source always
@@ -214,7 +360,7 @@ function persistLanguageChoice() {
 // useful "recently used target" signal with a language that's barely a
 // meaningful signal at all.
 function onLangChange(changedCode) {
-  diag.log('language-change', { source: el.sourceLang.value, target: el.targetLang.value });
+  diag.log('language-change', { source: currentSource(), target: currentTarget() });
   persistLanguageChoice();
   recordRecentLanguages(changedCode);
   refreshLanguageOptions(languages); // re-sort with the freshly-updated recency ranks
@@ -223,18 +369,29 @@ function onLangChange(changedCode) {
   runTranslate();
 }
 
-el.sourceLang.addEventListener('change', () => onLangChange(el.sourceLang.value));
-el.targetLang.addEventListener('change', () => onLangChange(el.targetLang.value));
+// "More languages…" isn't a language: put the select back on what it
+// showed and open the full list instead.
+function onSelectChange(select, kind) {
+  if (select.value === MORE_LANGUAGES) {
+    select.value = select.dataset.value;
+    openLanguageSheet(kind);
+    return;
+  }
+  select.dataset.value = select.value;
+  onLangChange(select.value);
+}
+
+el.sourceLang.addEventListener('change', () => onSelectChange(el.sourceLang, 'source'));
+el.targetLang.addEventListener('change', () => onSelectChange(el.targetLang, 'target'));
 
 el.swapBtn.addEventListener('click', () => {
-  if (el.sourceLang.value === 'auto') {
+  if (currentSource() === 'auto') {
     showToast("Can't swap while using Detect language");
     return;
   }
-  const s = el.sourceLang.value;
-  const t = el.targetLang.value;
-  el.sourceLang.value = t;
-  el.targetLang.value = s;
+  const s = currentSource();
+  const t = currentTarget();
+  setLanguages(t, s);
 
   const hadResult = !el.resultBlock.hidden;
   // The current phrase, not the whole hidden transcript — that's what
@@ -644,7 +801,7 @@ document.addEventListener('visibilitychange', () => {
 // the one thing iOS will actually open the software keyboard for.
 document.addEventListener('click', (event) => {
   if (el.viewTranslate.hidden) return;
-  if (event.target.closest('button, select, input, textarea, a, [tabindex], .tabbar')) return;
+  if (event.target.closest('button, select, input, textarea, a, [tabindex], .tabbar, .offline-sheet, .lang-sheet')) return;
   // If the field is already focused (it is on launch — see `autofocus`
   // above), calling focus() again is a no-op: no focus CHANGE happens,
   // so iOS has nothing to raise the keyboard for, and the tap does
@@ -810,6 +967,12 @@ function loadOfflineModuleWhenIdle() {
           showError,
           hideError,
           onReady: notifyOfflinePairChange,
+          // A pack arrived or was removed: only the "Downloaded" group
+          // changes, never the pair, so just redraw the lists. (Going
+          // through refreshLanguageOptions would also re-trigger the
+          // engine pre-warm next to the one onReady starts: two model
+          // loads at once.)
+          onPacksChanged: () => setLanguages(currentSource(), currentTarget()),
         });
         notifyOfflinePairChange();
       })
@@ -851,6 +1014,7 @@ async function runUpgrade() {
     if (!ON_DEVICE_PROVIDERS.has(entry.provider)) return; // already replaced meanwhile
     if (result.translatedText === entry.translatedText) return;
     entry.translatedText = result.translatedText;
+    entry.romanized = result.romanized || null;
     entry.provider = result.provider || null;
     entry.googleError = result.googleError || null;
     entry.pivoted = false;
@@ -864,6 +1028,56 @@ async function runUpgrade() {
   }
 }
 
+// ---------- Romanized line ----------
+//
+// Order (see romanizationFor in js/transliterate.js): exact on-device
+// scheme for official alphabets → the provider's romanization saved with
+// the translation → on-device approximation. If none of those can answer
+// yet, fillRomanizationLater() tries the ones that need a fetch: the
+// Chinese pinyin table, then (online) asking Google to romanize the text.
+const romanizationAsked = new Map(); // `${lang}|${text}` -> Promise<string|null>
+
+function showRomanized(target, translatedText, provided) {
+  const romanized = romanizationFor(target, translatedText, provided);
+  el.resultRomanized.textContent = romanized || '';
+  el.resultRomanized.hidden = !romanized;
+  if (!romanized && needsRomanization(translatedText)) fillRomanizationLater(target, translatedText);
+}
+
+async function fillRomanizationLater(target, text) {
+  const key = `${target}|${text}`;
+  if (!romanizationAsked.has(key)) {
+    romanizationAsked.set(key, (async () => {
+      if (await loadRomanizationData(target)) {
+        const local = romanizationFor(target, text);
+        if (local) return { value: local, fetched: false };
+      }
+      if (api.isNetworkDown()) return null;
+      const fetched = await api.fetchRomanization(text, target);
+      return fetched ? { value: fetched, fetched: true } : null;
+    })().catch(() => null));
+  }
+  const got = await romanizationAsked.get(key);
+  if (!got) { romanizationAsked.delete(key); return; } // try again next time it's shown
+  // Still the result on screen? Then show it.
+  if (!el.resultBlock.hidden && el.resultText.textContent === text && el.resultRomanized.hidden) {
+    el.resultRomanized.textContent = got.value;
+    el.resultRomanized.hidden = false;
+  }
+  // A fetched romanization can't be recomputed offline, so keep it with the
+  // history entries for this translation.
+  if (!got.fetched) return;
+  let changed = false;
+  for (const entry of allEntries) {
+    if (entry.targetLang === target && entry.translatedText === text && !entry.romanized) {
+      entry.romanized = got.value;
+      changed = true;
+      db.updateEntry(entry).catch(() => {});
+    }
+  }
+  if (changed) renderHistory();
+}
+
 // ---------- Rendering a result ----------
 
 function renderTranslation(result, source, target) {
@@ -871,13 +1085,11 @@ function renderTranslation(result, source, target) {
   el.resultText.textContent = translatedText;
   fitResultFontSize(translatedText);
   el.resultBlock.hidden = false;
-  // Non-Latin scripts (Bulgarian, Russian, Greek, ...) show a second,
-  // smaller romanized line underneath rather than replacing the native
-  // script — readable without a matching keyboard/font familiarity,
-  // without hiding what the translation actually says.
-  const romanized = transliterateFor(target, translatedText);
-  el.resultRomanized.textContent = romanized || '';
-  el.resultRomanized.hidden = !romanized;
+  // Non-Latin scripts (Bulgarian, Chinese, Hindi, Arabic, ...) show a
+  // second, smaller romanized line underneath rather than replacing the
+  // native script — readable without knowing the script, without hiding
+  // what the translation actually says.
+  showRomanized(target, translatedText, result.romanized || null);
   const note = describeTranslationSource(Boolean(result.usedDictionary), result.provider || null, result.googleError || null, Boolean(result.pivoted));
   el.translationNote.textContent = note || '';
   el.translationNote.hidden = !note;
@@ -899,6 +1111,7 @@ function resultFromEntry(entry) {
     provider: entry.provider || null,
     googleError: entry.googleError || null,
     pivoted: Boolean(entry.pivoted),
+    romanized: entry.romanized || null,
   };
 }
 
@@ -910,6 +1123,7 @@ function resultFromApi(r) {
     provider: r.provider || null,
     googleError: r.googleError || null,
     pivoted: false,
+    romanized: r.romanized || null,
   };
 }
 
@@ -1060,6 +1274,7 @@ async function runTranslate() {
       usedDictionary: Boolean(result.usedDictionary),
       pivoted: Boolean(result.pivoted),
       googleError: result.googleError || null,
+      romanized: result.romanized || null,
       timestamp: Date.now(),
     };
     const id = await db.addEntry(entry);
@@ -1115,6 +1330,11 @@ function langLabel(code) {
   return (languageNames.get(code) || code || '').toString();
 }
 
+function historyRomanizedHtml(entry) {
+  const romanized = romanizationFor(entry.targetLang, entry.translatedText, entry.romanized || null);
+  return romanized ? `<p class="history-romanized">${escapeHtml(romanized)}</p>` : '';
+}
+
 function escapeHtml(str) {
   return str.replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -1141,6 +1361,7 @@ function buildHistoryItem(entry) {
     </div>
     <p class="history-source">${escapeHtml(entry.sourceText)}</p>
     <p class="history-result">${escapeHtml(entry.translatedText)}</p>
+    ${historyRomanizedHtml(entry)}
   `;
 
   li.querySelector('.history-delete').addEventListener('click', (e) => {
@@ -1172,8 +1393,10 @@ function restoreEntry(entry) {
   clearTimeout(debounceTimer);
   translateToken += 1; // invalidate any in-flight/pending translate
 
-  if (languageNames.has(entry.sourceLang)) el.sourceLang.value = entry.sourceLang;
-  if (languageNames.has(entry.targetLang)) el.targetLang.value = entry.targetLang;
+  setLanguages(
+    languageNames.has(entry.sourceLang) ? entry.sourceLang : currentSource(),
+    languageNames.has(entry.targetLang) ? entry.targetLang : currentTarget(),
+  );
   persistLanguageChoice();
   // Record target unconditionally, but only record source when it's
   // something other than English — otherwise restoring history (which is
@@ -1190,9 +1413,7 @@ function restoreEntry(entry) {
   el.resultText.textContent = entry.translatedText;
   fitResultFontSize(entry.translatedText);
   el.resultBlock.hidden = false;
-  const romanized = transliterateFor(entry.targetLang, entry.translatedText);
-  el.resultRomanized.textContent = romanized || '';
-  el.resultRomanized.hidden = !romanized;
+  showRomanized(entry.targetLang, entry.translatedText, entry.romanized || null);
   const note = describeTranslationSource(Boolean(entry.usedDictionary), entry.provider || null, entry.googleError || null, Boolean(entry.pivoted));
   el.translationNote.textContent = note || '';
   el.translationNote.hidden = !note;

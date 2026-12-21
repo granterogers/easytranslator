@@ -496,7 +496,12 @@ from crash-looping.
 **Downloads are opt-in**, one tap per language on `#offlineBtn`
 (`data-testid="offline-download"`), which sits **in `#langRow`, right after
 the target dropdown** — explicitly requested, so it never costs a row of its
-own; its one-line status (`#offlineLabel`: "Downloading Portuguese · 45% of
+own. Since v3.1 it's a tile the height of the dropdowns (accent-tinted,
+cloud icon, one word under it: "Offline", the percentage plus a thin bar
+while downloading, "Resume", "Retry", "Ready") — the earlier 36 px bare
+icon was called "small and crappy looking". While it's shown the row
+tightens (narrower swap button, 15 px names) so "Portuguese" still fits on
+a 375 px-wide iPhone; 320 px phones truncate. Its one-line status (`#offlineLabel`: "Downloading Portuguese · 45% of
 70 MB", "Portuguese stopped at 60% · tap ↻ to resume", "Try again") sits in
 the row's bottom margin. Both directions (xx→en, en→xx) per language.
 
@@ -532,9 +537,14 @@ cause. Now (`downloadPack()` in `js/offline/storage.js`):
   dropping (tried 4 times)… 60% is saved — tap ↻…", or "a file is missing
   on the server (error 404). This is a problem with the app, not your
   connection." Never the old one-size-fits-all toast.
-- `sw.js` lets these downloads (`cache: 'no-store'`) bypass the service
-  worker entirely: a 30 MB stream through the worker only added a place to
-  fail (Safari reports a dropped one as a page error).
+- `sw.js` lets these downloads bypass the service worker entirely: a 30 MB
+  stream through the worker only added a place to fail (Safari reports a
+  dropped one as a page error). The bypass keys on a `?download=1` marker
+  (`DOWNLOAD_MARKER` in storage.js; the cache key stays the plain URL),
+  not only on `cache: 'no-store'`: Chromium reported the no-store requests
+  to the worker as `'reload'` under Playwright, so every model file went
+  through the old worker — and flow 10 showed an update waiting behind
+  that traffic sometimes never activating (found in v3.1, ~1 run in 4).
 The pack is recorded in `lt_offline_packs` (`{code: {bytes, variant,
 modelVersion, files, registryEntries, downloadedAt, lastUsed}}`) only after
 every file is in. Vendor files are stored with their original response
@@ -596,7 +606,7 @@ only with `?test=1`.
 deliberately **outside** `CACHE_PREFIX`, so a version bump's cleanup never
 deletes downloaded packs — and a miss goes to the network **without**
 storing (only an explicit download stores). Range requests and the
-download's own `cache: 'no-store'` requests are never intercepted. `models/registry.json` is network-first with a cached
+download's own requests (`?download=1`, or `cache: 'no-store'`) are never intercepted. `models/registry.json` is network-first with a cached
 fallback; a 404 catalogue just means offline is unavailable, no error. The
 `controllerchange` reload is deferred while a download or first model load
 runs (`offline.isBusy()`), 2 minutes at most.
@@ -677,7 +687,12 @@ Revisit only if real devices are seen killing the tab during model load.
   drop retried silently, a drop that never clears (plain-language banner,
   progress kept, app still usable, problem log has it, one tap resumes and
   fetches only the missing file), a 404 (not retried, "problem with the
-  app"), and no connection at all. Providers are always mocked
+  app"), and no connection at all. `tests/e2e/language-picker.spec.mjs`
+  covers the short list, the sheet (search, Done, picking), Downloaded at
+  the top (also after a reload), swap across lists, the button tile's size,
+  and the romanized line (Thai from the mocked `dt=rm` segment and saved
+  to history, Chinese from the pinyin table, Hindi on-device, none for
+  Spanish). Providers are always mocked
   (`mockProviders()` in `tests/helpers.mjs`), except in the non-blocking
   `e2e-live-providers` job.
 - **WebKit and Firefox under Playwright can't use `context.setOffline()`
@@ -741,41 +756,57 @@ Revisit only if real devices are seen killing the tab during model load.
 
 ## Non-Latin scripts show a romanized second line
 
-- `js/transliterate.js` exports `transliterateFor(targetLang, text)`,
-  looked up against a small per-language registry (`bg`, `ru`, `el` today)
-  built on a shared `makeTransliterator(map, digraphs)` helper — pure
-  character substitution, no network call, so it's fully deterministic and
-  testable regardless of the translation source. Returns `null` when the
-  language has no scheme (already Latin-script, or just not added yet),
-  which `js/main.js` treats as "don't show a second line" rather than
-  displaying a redundant identical copy.
-- **The native script is never replaced** — `#resultText` always shows the
-  real translation as the provider returned it; `#resultRomanized` is a
-  second, smaller line underneath purely as a reading aid, matching how
-  the real Google Translate app shows both. This used to work differently
-  for Bulgarian specifically (the Cyrillic was converted away entirely
-  before display and before saving to history) — don't reintroduce that;
-  history now stores the native-script `translatedText`, and the romanized
-  form is recomputed on demand every time (live translate and
-  restore-from-history both call `transliterateFor()` fresh) rather than
-  being persisted, so there's one source of truth instead of two fields to
-  keep in sync. Pre-existing history entries saved under the old Bulgarian-
-  only behavior already have Latin text as `translatedText` — restoring
-  one of those calls `transliterateFor('bg', <already-Latin text>)`, which
-  correctly finds nothing to convert and returns `null` (no second line),
-  a harmless one-time quirk for old data, not something to migrate.
-- Bulgarian's map is the official government "Streamlined System" (what
-  Bulgaria itself uses on road signs/passports). Russian and Greek use
-  common simplified phonetic schemes, not an official standard — good
-  enough as a reading aid, not meant to be authoritative. Greek's map
-  needs `digraphs` (μπ→b, ντ→d, γκ→g, τσ→ts, τζ→dz, αυ→av, ευ→ev) checked
-  before falling back to per-character mapping, since those two-letter
-  sequences represent one sound each, not the sum of their parts — a
-  naive per-letter pass would render "μπάλα" as "mpála" instead of the
-  actual "bála". Don't assume Bulgarian's map applies to other Cyrillic
-  languages (Ukrainian, Serbian have their own different conventions) —
-  add a new map (plus digraphs if needed) and a registry entry rather than
-  reusing an existing one for a language it wasn't built for.
+- **Every translation not written in Latin letters gets a romanized second
+  line** (explicitly requested for all such languages in v3.1, not just
+  the three it started with). `#resultRomanized` under the result, and
+  `.history-romanized` under each history row. **The native script is
+  never replaced** — `#resultText` always shows the real translation;
+  the romanized line is purely a reading aid, like the Google Translate
+  app. (Bulgarian once had its Cyrillic converted away before display and
+  saving — don't reintroduce that.)
+- **Where the line comes from**, decided by `romanizationFor(lang, text,
+  provided)` in `js/transliterate.js`, in this order:
+  1. Alphabets with an official letter-for-letter scheme (`EXACT_LOCALLY`:
+     bg Streamlined System, ru, uk national 2010, el, ka national 2002) —
+     always on-device, so the same text always reads the same way.
+  2. The provider's romanization: Google's request carries `dt=rm`, which
+     adds a `[null, null, romanizedTranslation, romanizedSource]` segment
+     (filtered out before `reassembleSegments()`); returned as `romanized`
+     and **saved on the history entry** (`entry.romanized`), because it
+     can't be recomputed offline. Google knows the words: Arabic vowels,
+     kanji readings, pinyin by word, Hindi schwa deletion.
+  3. On-device approximations: Hindi and Bengali (Brahmic, with
+     inherent-vowel handling and the common schwa-deletion rule —
+     कमल "kamal", समझना "samajhnaa"), Arabic/Persian/Urdu and Hebrew
+     (consonants and long vowels only unless vowel marks are present —
+     these scripts don't write short vowels, so "mrhba" is the honest
+     ceiling without a dictionary), Korean (Revised Romanization by
+     syllable decomposition, no sound-change rules), Japanese kana
+     (Hepburn; any kanji → `null`, never a half-romanized line), Chinese
+     (per-character pinyin from `js/data/pinyin.json`).
+  4. Nothing on-device (Thai; Japanese with kanji; Chinese before its table
+     loads): `fillRomanizationLater()` in `js/main.js` loads the pinyin
+     table, or, online, calls `api.fetchRomanization()` (Google, `sl=<lang>
+     &tl=en&dt=rm`, reads index 3). A fetched result is shown if that
+     translation is still on screen and saved onto matching history
+     entries. Never part of the provider chain; failure = no line.
+- `js/data/pinyin.json` (84 KB, ~40 KB compressed) is one Unihan
+  `kMandarin` reading per character for U+4E00–U+9FFF, generated by
+  `scripts/build-pinyin.mjs` (committed; rerun only to refresh). Loaded
+  only the first time a Chinese result needs it; in `sw.js`'s `APP_SHELL`
+  so it works offline. Per-character, so a character with several readings
+  gets its most common one — Google's pinyin is preferred when present.
+- `transliterateFor(lang, text)` returns `null` when there's no scheme or
+  nothing changed, which `js/main.js` treats as "don't show a second line".
+  `needsRomanization(text)` (any letter outside the Latin script) decides
+  whether a line is wanted at all, independent of the language code.
+- Greek needs `digraphs` (μπ→b, ντ→d, γκ→g, τσ→ts, τζ→dz, αυ→av, ευ→ev)
+  checked before per-character mapping. Don't assume one Cyrillic map fits
+  another language (Ukrainian has its own; Serbian/Macedonian would need
+  their own maps) — add a map and a `TRANSLITERATORS` entry.
+- Pre-existing Bulgarian history saved under the old behaviour has Latin
+  text as `translatedText`: `needsRomanization()` is false, no second
+  line — harmless, not something to migrate.
 
 ## UI layout
 
@@ -825,23 +856,52 @@ Revisit only if real devices are seen killing the tab during model load.
   the one exception that still confirms, since it's a much bigger,
   harder-to-undo action than removing one entry.
 
-## Language dropdown ordering
+## Language dropdowns: short list + "More languages…"
 
-- Both dropdowns always show recently-used languages first. `js/main.js`
-  keeps an MRU list (`lt_recent_languages` in `localStorage`, capped at
-  `MAX_RECENT_LANGUAGES`) and `sortByRecentlyUsed()` stable-sorts the
-  option list against it on every render — ties (anything not recently
-  used) keep their original alphabetical order.
-- **Recording is deliberately asymmetric between source and target** —
+- **Each dropdown shows a short list, not all ~50 languages** (explicitly
+  requested in v3.1: "the top 5 or 6 most popular… and a show more
+  option"). `shortListHtml()` in `js/main.js` builds `<optgroup>`s:
+  **Downloaded** (languages with an offline pack — read straight from
+  `lt_offline_packs` so they're at the top even before the offline module
+  loads; requested: "once we download a language, that should be at the
+  top"), **Recent** (up to `MAX_RECENT_SHOWN` = 4 from the MRU list), and
+  **Popular** (`POPULAR_LANGUAGES`: en, es, fr, de, zh, pt), deduped in
+  that order, then a last option **"More languages…"** (`__more`). The
+  source dropdown also starts with "Detect language".
+- A native `<select>` can't grow in place on iOS (choosing an option
+  closes the picker, and it can't be reopened from script), so "More
+  languages…" opens `#langSheet` (`openLanguageSheet()`): a bottom sheet
+  with every language A–Z, a search box, "Downloaded" badges and Done.
+  `onSelectChange()` first puts the select back on its previous value
+  (`select.dataset.value`), so `__more` never reaches `onLangChange()`.
+  Picking from the sheet records the language as recent, so it's in the
+  short list from then on.
+- **A select can only show a value it has an option for**, so every path
+  that changes the pair goes through `setLanguages(source, target)`, which
+  rebuilds both short lists around the selection (the selected language
+  is added to Recent if it wouldn't otherwise appear) — swap, restore from
+  history, the sheet, refreshes. Don't set `el.sourceLang.value` /
+  `el.targetLang.value` directly to a language: if it isn't in that
+  list, the select silently goes blank.
+- The lists re-render after a download finishes or a pack is removed
+  (`onPacksChanged` hook from `js/offline/index.js`), and at offline-module
+  mount (startup may have dropped evicted packs). That hook calls
+  `setLanguages()` only — **not** `refreshLanguageOptions()`, which also
+  calls `notifyOfflinePairChange()`: a second pre-warm next to the one
+  `onReady` starts meant two model loads at once, and (found by flow 10)
+  left the old service worker with an unfinished fetch, so an update could
+  never activate.
+- MRU (`lt_recent_languages`, capped at `MAX_RECENT_LANGUAGES`): **recording
+  is deliberately asymmetric between source and target** —
   `onLangChange()` only records whichever one the user actually just
-  changed, not both. Recording both on every change was tried first and
-  was a real bug: since source is "English" almost permanently, it kept
-  getting bumped to the #2 recent slot on every single target switch,
-  crowding out the far more useful "recently used target" signal
-  entirely. `restoreEntry()` applies the same restraint (records target
-  unconditionally, source only if it isn't `'en'`); `swapBtn`'s handler
-  is the one deliberate exception — a swap makes both languages equally
-  "just used," so it records both.
+  changed. Recording both was a real bug: source is "English" almost
+  permanently, so it crowded out the far more useful "recently used
+  target" signal. `restoreEntry()` records target unconditionally, source
+  only if it isn't `'en'`; `swapBtn` records both (a swap makes both
+  equally "just used").
+- Tests pick languages with `chooseLanguage()` (`tests/helpers.mjs`): the
+  short list if the option is there, otherwise "More languages…" and a tap
+  in the sheet — the way a person would.
 
 ## Startup performance
 

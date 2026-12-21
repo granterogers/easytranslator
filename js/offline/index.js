@@ -267,6 +267,14 @@ export async function removeLanguage(code) {
   // If the loaded translator uses this language, tear it down first.
   await bergamot.unload();
   await storage.removePack(code);
+  packsChanged();
+}
+
+// The language dropdowns list downloaded languages first.
+function packsChanged() {
+  if (ui && ui.hooks.onPacksChanged) {
+    try { ui.hooks.onPacksChanged(); } catch (_) { /* cosmetic */ }
+  }
 }
 
 export function storageSummary() {
@@ -304,12 +312,19 @@ function isIosSafariTab() {
 let ui = null;
 
 // elements: { button, label, sheet, settingsSection, settingsList, settingsUsage }
-// hooks: { getPair(), showToast(msg), onReady() }
+// hooks: { getPair(), showToast(msg), showError(msg), hideError(), onReady(), onPacksChanged() }
 export function mountUi(elements, hooks) {
   ui = { el: elements, hooks, tickTimer: null, renderToken: 0 };
   elements.button.addEventListener('click', onButtonClick);
   refreshUi();
   renderSettings();
+  packsChanged(); // startup may have dropped packs whose files the browser evicted
+}
+
+// The short word under the button's icon.
+function setCaption(text) {
+  const caption = ui.el.button.querySelector('.offline-btn-text');
+  if (caption) caption.textContent = text;
 }
 
 async function refreshUi() {
@@ -333,9 +348,11 @@ function renderButton(status) {
   button.classList.remove('is-tick');
   button.style.removeProperty('--progress');
   if (!show) return;
+  setCaption({ resumable: 'Resume', 'unsupported-device': 'Retry' }[status.state] || 'Offline');
   if (status.state === 'downloading') {
     const pct = status.total ? Math.round((status.loaded / status.total) * 100) : 0;
     button.style.setProperty('--progress', `${pct}%`);
+    setCaption(`${pct}%`);
     button.setAttribute('aria-label', `Downloading ${name} for offline use, ${pct}%`);
     label.textContent = `Downloading ${name} · ${pct}% of ${fmtMB(status.total)}`;
     label.hidden = false;
@@ -360,6 +377,8 @@ function showTick() {
   button.hidden = false;
   button.dataset.state = 'done';
   button.classList.add('is-tick');
+  button.style.removeProperty('--progress');
+  setCaption('Ready');
   button.setAttribute('aria-label', 'Downloaded for offline use');
   label.hidden = true;
   clearTimeout(ui.tickTimer);
@@ -376,6 +395,7 @@ function onButtonClick() {
       p = native.downloadFromGesture([[source, target], [target, source]].filter(([a, b]) => native.mapCode(a) && native.mapCode(b)), (fraction) => {
         ui.el.button.dataset.state = 'downloading';
         ui.el.button.style.setProperty('--progress', `${Math.round(fraction * 100)}%`);
+        setCaption(`${Math.round(fraction * 100)}%`);
       });
     } catch (err) {
       p = Promise.reject(err);
@@ -441,6 +461,7 @@ async function runDownload(code, removeCodes) {
     await p;
     showTick();
     renderSettings();
+    packsChanged();
     ui.hooks.onReady();
   } catch (err) {
     refreshUi();

@@ -154,7 +154,7 @@ jobs:
           SITE_DIR: _site_fake
           OUTPUT_DIR: out-fake
           REPORT_DIR: report-fake
-        run: npx playwright test tests/e2e/update.spec.mjs tests/e2e/failures.spec.mjs tests/e2e/download-resilience.spec.mjs tests/regression_no_writes.js
+        run: npx playwright test tests/e2e/update.spec.mjs tests/e2e/failures.spec.mjs tests/e2e/download-resilience.spec.mjs tests/e2e/language-picker.spec.mjs tests/regression_no_writes.js
       - name: UI flows 1–9 on the fake engine (iphone)
         if: matrix.profile == 'iphone'
         env:

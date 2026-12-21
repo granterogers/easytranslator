@@ -12,12 +12,15 @@ translation saved automatically to a searchable local history.
   Translation server below). If every server is unreachable, it falls
   back to your own translation history and then a small bundled
   word-for-word dictionary as a last resort (see below).
-- Translations into a non-Latin script (Bulgarian, Russian, Greek so far)
-  show the real native-script result plus a smaller romanized line
-  underneath, so you can read it aloud without needing that language's
-  keyboard or font familiarity — same idea as the real Google Translate
-  app, and it never replaces the actual translation with the romanized
-  version the way an earlier build of this app did for Bulgarian.
+- Every translation into a non-Latin script (Bulgarian, Russian, Greek,
+  Chinese, Japanese, Korean, Hindi, Arabic, Thai, Hebrew, …) shows the
+  real native-script result plus a smaller romanized line underneath, in
+  the result and in History, so you can read it aloud without knowing the
+  script — same idea as the real Google Translate app. It never replaces
+  the actual translation. Online it uses Google's romanization where that
+  reads better; offline it's worked out on the phone (Thai, and Japanese
+  with kanji, only get one when Google has answered at least once for that
+  text).
 - Dictating with the keyboard's mic types straight into the input box, so
   without help everything you say in one sitting would pile up into one
   ever-growing block. After a pause (adjustable in Settings, default 4s,
@@ -33,8 +36,10 @@ translation saved automatically to a searchable local history.
 - A small copy icon sits on the translated text — tap it to copy the
   result to your clipboard. The input box has a matching small clear
   (✕) icon in its corner instead of a separate "Clear" text link.
-- Both language dropdowns always show your most recently used languages
-  first.
+- The language dropdowns are short: languages you've downloaded for
+  offline use at the top, then a few you used recently, then the popular
+  ones (English, Spanish, French, German, Chinese, Portuguese). "More
+  languages…" at the bottom opens the full list with a search box.
 - Minimal chrome — no header, and the language row can be collapsed to
   make more room for reading.
 - History is stored locally in **IndexedDB** and persists forever on the
@@ -100,7 +105,7 @@ by the fastest thing that can answer it:
    whether you're online or completely offline. This works for *any*
    language pair and keeps getting faster the more you use the app.
 2. **On-device translation, for brand-new text with no network.** Tap the
-   small download button at the end of the language row once per language;
+   **Offline** button at the end of the language row once per language;
    it fetches both directions (to and from English), one file at a time,
    and shows a tick when done. A shaky connection is retried automatically;
    if it still fails you're told why in plain words, what's downloaded is
@@ -142,12 +147,14 @@ meant to grow into a catch-all preferences page.
   CSS variables (`:root[data-theme="light"]`)
 - `js/api.js` — translation client: Google, LibreTranslate mirrors, MyMemory
 - `js/db.js` — IndexedDB wrapper for history
-- `js/transliterate.js` — romanization for non-Latin scripts (Bulgarian,
-  Russian, Greek), shown as a second line under the real translation
+- `js/transliterate.js` — romanization for non-Latin scripts, shown as a
+  second line under the real translation (`js/data/pinyin.json`: Chinese
+  readings, from the Unicode Unihan database, built by
+  `scripts/build-pinyin.mjs`)
 - `js/dictionary.js` — bundled word-for-word dictionary, last resort when
   no server is reachable and there's no matching history entry to replay
-- `js/main.js` — UI wiring: tabs, translate flow, history, recent-language
-  ordering
+- `js/main.js` — UI wiring: tabs, translate flow, history, the short
+  language lists and the "More languages…" sheet
 - `js/offline/` — on-device translation: `native.js` (browser Translator
   API), `bergamot.js` (WASM engine), `storage.js` (downloads, budget,
   Cache Storage), `index.js` (routing, download button, Settings list)

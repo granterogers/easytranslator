@@ -260,9 +260,20 @@ function reassembleSegments(text, segments) {
   return result;
 }
 
+// Our codes where Google's differ (LibreTranslate's zt = Traditional Chinese).
+const GOOGLE_CODES = { zt: 'zh-TW' };
+const googleCode = (code) => GOOGLE_CODES[code] || code;
+
+// With dt=rm the response also carries a romanization entry among the
+// segments: [null, null, romanizedTranslation, romanizedSource]. It's
+// only present when the target (or source) isn't written in Latin letters.
+function romanizationSegment(segments) {
+  return segments.find((s) => Array.isArray(s) && s[0] == null && s[1] == null && s.length >= 3) || null;
+}
+
 async function translateViaGoogleUnofficial(text, source, target) {
-  const sl = source === 'auto' ? 'auto' : source;
-  const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=${target}&dt=t&q=${encodeURIComponent(text)}`;
+  const sl = source === 'auto' ? 'auto' : googleCode(source);
+  const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=${googleCode(target)}&dt=t&dt=rm&q=${encodeURIComponent(text)}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
@@ -272,10 +283,35 @@ async function translateViaGoogleUnofficial(text, source, target) {
     // Shape: [[[translatedChunk, originalChunk, ...], ...], null, detectedSourceLang, ...]
     const segments = Array.isArray(data) ? data[0] : null;
     if (!Array.isArray(segments)) throw new Error('Unexpected Google response shape');
-    const translatedText = reassembleSegments(text, segments);
+    const rm = romanizationSegment(segments);
+    const translatedText = reassembleSegments(text, segments.filter((s) => s !== rm));
     if (!translatedText) throw new Error('Empty translation from Google');
     const detectedLanguage = source === 'auto' && typeof data[2] === 'string' ? data[2] : null;
-    return { translatedText, detectedLanguage };
+    const romanized = rm && typeof rm[2] === 'string' && rm[2].trim() ? rm[2].trim() : null;
+    return { translatedText, detectedLanguage, romanized };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Romanization of text already in `lang`, for a translation that another
+// provider (or the device) produced in a script that has no on-device
+// scheme (Thai, Japanese with kanji). Asks Google to "translate" it to
+// English with dt=rm only and reads the source-side romanization. Never
+// part of the provider chain: a failure just means no second line.
+export async function fetchRomanization(text, lang) {
+  const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${googleCode(lang)}&tl=en&dt=rm&q=${encodeURIComponent(text)}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const rm = Array.isArray(data) && Array.isArray(data[0]) ? romanizationSegment(data[0]) : null;
+    const value = rm && typeof rm[3] === 'string' ? rm[3].trim() : '';
+    return value || null;
+  } catch (_) {
+    return null;
   } finally {
     clearTimeout(timer);
   }

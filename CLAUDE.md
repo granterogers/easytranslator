@@ -249,6 +249,36 @@
   GET, falling back to the cache only when the network is unreachable. This
   means an online launch always pulls the current deployed files rather
   than a stale cached copy.
+- **The app must open with no usable internet — and "no internet" on a
+  phone usually means requests that HANG, not ones that fail** (one bar of
+  signal, Wi-Fi with nothing behind it, a captive portal). Airplane mode
+  fails instantly and always worked; a hang used to leave a blank screen
+  for a minute or more, because network-first had no time limit (fixed in
+  v3.1.1, requested: "ensure that the app can be loaded without internet
+  access"). Now, in `sw.js`:
+  - `launch()`: the page itself waits at most `LAUNCH_TIMEOUT_MS` (3 s)
+    for the network, then opens the saved copy; if `navigator.onLine` is
+    false it doesn't wait at all.
+  - **The choice is made once per launch and the page's files follow it**
+    (`cachedClients`, keyed by `resultingClientId`/`clientId`, plus a 60 s
+    `cachedLaunchAt` window where a browser gives no id): a page opened
+    from the cache gets its scripts and `models/registry.json` from the
+    cache too. Don't time out each script separately — a slow network
+    could then hand a fresh `main.js` to a page whose other modules are
+    an older saved version, and ES modules that don't match fail to link
+    (a dead app instead of an offline one). A network answer that arrives
+    after the saved copy was shown is saved for next time but doesn't
+    change that page's choice.
+  - `usable()`: only a plain same-origin 200 is shown or saved. An error
+    page or a redirect elsewhere never overwrites the good saved copy, and
+    loses to it when there is one.
+  - `install` fetches the shell with `cache: 'reload'`, so a stale file
+    from the browser's HTTP cache (Pages: max-age=600) can't end up saved
+    next to fresh ones right after a deploy.
+  `tests/e2e/weak-signal.spec.mjs` covers the hang (`setHanging()` in
+  `tests/serve.mjs`: connections open, nothing ever answers), an all-503
+  server, and coming back online (fresh files again). All three fail
+  against the v3.1.0 worker.
 - `sw.js`'s cache name is versioned (`translate-history-v${APP_VERSION}`),
   so bumping the version also invalidates the old offline-fallback cache on
   `activate` — `activate`'s cleanup only ever deletes keys starting with
@@ -730,7 +760,8 @@ Revisit only if real devices are seen killing the tab during model load.
   live site in Safari, Add to Home Screen, launch from the icon; download
   Bulgarian (progress ring, then tick); airplane mode; force-quit and
   relaunch from the icon; type a brand-new sentence (Cyrillic + romanized
-  line, no error); dictate three phrases with pauses, then stop the mic
+  line, no error); also relaunch on Wi-Fi with no internet behind it (or
+  one bar of signal) — the app must open within a few seconds; dictate three phrases with pauses, then stop the mic
   (each phrase resets the box, no stall); swap languages (reverse
   direction translates); download a second language and try a pivot
   (note "Offline translation via English"); back online, repeat an

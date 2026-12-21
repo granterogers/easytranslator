@@ -6,7 +6,8 @@
 //   node tests/serve.mjs [rootDir=_site] [port=8080]
 //
 // Also importable: `startServer({ root, port, control })` returns
-// { url, port, close, setRoot, setModelDelay, setFaults, stats, resetStats }.
+// { url, port, close, setRoot, setModelDelay, setFaults, setUnreachable,
+// setHanging, stats, resetStats }.
 // With `control: true`, tests can also flip it over HTTP at /__control
 // (?root=…&modelDelayMs=…&reset=1) — never enabled from the CLI.
 import http from 'node:http';
@@ -25,7 +26,7 @@ const TYPES = {
 };
 
 export function startServer({ root = '_site', port = 8080, log = false, control = false, upstream = null } = {}) {
-  const state = { root: path.resolve(root), modelDelayMs: 0, hits: new Map(), unreachable: false, faults: [] };
+  const state = { root: path.resolve(root), modelDelayMs: 0, hits: new Map(), unreachable: false, hanging: false, held: new Set(), faults: [] };
   const count = (p) => state.hits.set(p, (state.hits.get(p) || 0) + 1);
 
   const server = http.createServer(async (req, res) => {
@@ -33,6 +34,10 @@ export function startServer({ root = '_site', port = 8080, log = false, control 
     // with a service worker (WebKit): the origin simply stops answering,
     // exactly like a phone with no signal — the connection just dies.
     if (state.unreachable) { req.socket.destroy(); return; }
+    // "Weak signal": the connection opens but nothing ever comes back —
+    // one bar of signal, or Wi-Fi with no internet behind it. Requests
+    // neither answer nor fail; they're released (cut) when this is lifted.
+    if (state.hanging) { state.held.add(req.socket); return; }
     const url = new URL(req.url, 'http://x');
     if (control && url.pathname === '/__control') {
       if (url.searchParams.has('root')) state.root = path.resolve(url.searchParams.get('root'));
@@ -86,12 +91,16 @@ export function startServer({ root = '_site', port = 8080, log = false, control 
         url: `http://127.0.0.1:${actual}${BASE}`,
         origin: `http://127.0.0.1:${actual}`,
         port: actual,
-        close: () => new Promise((r) => { server.closeAllConnections && server.closeAllConnections(); server.close(r); }),
+        close: () => new Promise((r) => { for (const sock of state.held) sock.destroy(); server.closeAllConnections && server.closeAllConnections(); server.close(r); }),
         setRoot: (r) => { state.root = path.resolve(r); },
         setModelDelay: (ms) => { state.modelDelayMs = ms; },
         stats: () => Object.fromEntries(state.hits),
         resetStats: () => state.hits.clear(),
         setFaults: (faults) => { state.faults = (faults || []).map((f) => ({ times: Infinity, ...f })); },
+        setHanging: (flag) => {
+          state.hanging = Boolean(flag);
+          if (!flag) { for (const sock of state.held) sock.destroy(); state.held.clear(); }
+        },
         setUnreachable: (flag) => {
           state.unreachable = Boolean(flag);
           if (flag && server.closeAllConnections) server.closeAllConnections();

@@ -7,7 +7,7 @@
 //  - something answers, but with an error page instead of the app (a
 //    broken connection, a portal): that must neither be shown nor saved
 //    over the good copy.
-//  - back online: the next launch gets the deployed files fresh again.
+// (Coming back online and picking up a new deploy: launch-speed.spec.mjs.)
 // Fake engine and mocked providers (tests/helpers.mjs).
 import { test, expect } from '@playwright/test';
 import { startServer } from '../serve.mjs';
@@ -102,21 +102,5 @@ test('an error page from the network is not shown or saved over the app', async 
     await expectUsable(second.page);
     expect(second.errors).toEqual([]);
     site.setUnreachable(false);
-  });
-});
-
-test('back online, a launch gets the deployed files fresh', async ({ browser }, testInfo) => {
-  await withSavedApp(browser, testInfo, async ({ site, relaunch }) => {
-    site.setHanging(true);
-    const offline = await relaunch();
-    await offline.page.close();
-    site.setHanging(false);
-    site.resetStats();
-    const online = await relaunch();
-    await expect.poll(() => {
-      const hits = site.stats();
-      return Boolean((hits['index.html'] || hits['']) && hits['js/main.js']);
-    }, { timeout: 10000, message: 'the page and its scripts were fetched from the network' }).toBe(true);
-    expect(online.errors).toEqual([]);
   });
 });

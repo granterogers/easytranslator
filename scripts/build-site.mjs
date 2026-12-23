@@ -57,6 +57,49 @@ if (args['version-suffix']) {
   }
 }
 
+// The app's fingerprint, stamped into sw.js. The worker serves the app from
+// its saved copy (instant launch), so a deploy is noticed only when sw.js
+// itself changes; with the fingerprint in it, any change to the app's
+// files does that, even one that forgot the version bump. It's also part
+// of the cache name, so a changed app never lands in the old one's cache.
+{
+  const files = [];
+  const walk = (rel) => {
+    const abs = path.join(OUT, rel);
+    if (statSync(abs).isDirectory()) { for (const f of readdirSync(abs).sort()) walk(path.join(rel, f)); return; }
+    files.push(rel);
+  };
+  for (const f of ['index.html', 'manifest.webmanifest', 'css', 'js', 'icons']) walk(f);
+  const h = createHash('sha256');
+  for (const rel of files) h.update(rel).update('\0').update(readFileSync(path.join(OUT, rel))).update('\0');
+  const shellHash = h.digest('hex').slice(0, 12);
+  const swPath = path.join(OUT, 'sw.js');
+  const sw = readFileSync(swPath, 'utf8');
+  if (!sw.includes("const SHELL_HASH = 'dev';")) throw new Error('sw.js: SHELL_HASH placeholder not found');
+  writeFileSync(swPath, sw.replace("const SHELL_HASH = 'dev';", `const SHELL_HASH = '${shellHash}';`));
+  log(`app fingerprint ${shellHash} (${files.length} files)`);
+
+  // Every module gets the fingerprint in its URL (main.js?v=…, and each
+  // relative import inside the modules). WebKit keeps scripts in a memory
+  // cache keyed by URL and, on the reload onto a new version, ran the OLD
+  // ones from there without asking the service worker (found in v3.1.3);
+  // a new URL per version can't be confused with the old one. sw.js looks
+  // app files up with ignoreSearch, so the saved copy still matches.
+  const versioned = (text) => text.replace(/(\bfrom\s*|\bimport\(\s*)'(\.{1,2}\/[^'?]+\.js)'/g, `$1'$2?v=${shellHash}'`);
+  let rewritten = 0;
+  for (const rel of files.filter((f) => f.endsWith('.js'))) {
+    const abs = path.join(OUT, rel);
+    const before = readFileSync(abs, 'utf8');
+    const after = versioned(before);
+    if (after !== before) { writeFileSync(abs, after); rewritten += 1; }
+  }
+  const indexPath = path.join(OUT, 'index.html');
+  const html = readFileSync(indexPath, 'utf8');
+  if (!html.includes('<script type="module" src="js/main.js"></script>')) throw new Error('index.html: main.js script tag not found');
+  writeFileSync(indexPath, html.replace('<script type="module" src="js/main.js"></script>', `<script type="module" src="js/main.js?v=${shellHash}"></script>`));
+  log(`versioned module URLs in ${rewritten} files + index.html`);
+}
+
 // ---------- models ----------
 async function fetchBuffer(url) {
   mkdirSync(CACHE, { recursive: true });

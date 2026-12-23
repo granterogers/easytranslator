@@ -95,8 +95,11 @@ problem.
 
 ## Speed and offline
 
-Once you've opened the app online once, it launches and works in airplane
-mode — from the Home Screen or a browser tab. Each translation is answered
+Once you've opened the app online once, it opens instantly from its saved
+copy — online, offline, or on one bar of signal — and works in airplane
+mode, from the Home Screen or a browser tab. A new version is picked up in
+the background and the app reloads onto it once, a second or two after
+opening. Each translation is answered
 by the fastest thing that can answer it:
 
 1. **Your own history first — before the network, not after it.** If
@@ -158,8 +161,9 @@ meant to grow into a catch-all preferences page.
 - `js/offline/` — on-device translation: `native.js` (browser Translator
   API), `bergamot.js` (WASM engine), `storage.js` (downloads, budget,
   Cache Storage), `index.js` (routing, download button, Settings list)
-- `sw.js` — service worker caching the app shell for offline use, and
-  serving downloaded models cache-first
+- `sw.js` — service worker: opens the app from its saved copy (instant
+  launch, works offline), picks up new versions, and serves downloaded
+  models cache-first
 - `scripts/build-site.mjs` — assembles the deployed site: app, vendored
   engine, models and `models/registry.json` (run on GitHub Actions)
 - `tests/` + `.github/workflows/pages.yml` — the automated test lab (see

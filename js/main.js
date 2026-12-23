@@ -1536,39 +1536,24 @@ function initTheme() {
   el.themeLightBtn.addEventListener('click', () => applyTheme('light'));
 }
 
-// Keeps the installed app in step with whatever is on GitHub: any time a
-// new service worker takes over (because sw.js or a cached asset changed),
-// reload once so the tab is running the latest deployed code instead of a
-// stale cached copy.
+// Keeps the installed app in step with whatever is on GitHub: once a new
+// service worker is active (a deploy changed sw.js), reload once so the
+// page runs the new version instead of the saved copy it opened from.
 //
 // `clients.claim()` in sw.js fires `controllerchange` even the very first
 // time this client is ever controlled (install, not update) — reloading
-// on that would loop the very first visit. Only arm the reload-on-update
-// behavior when a controller already existed at load time, i.e. this is a
-// real redeploy, not first install. `reloaded` guards against a repeat.
+// on that would loop the very first visit, so that listener is only armed
+// when a controller already existed at load time. The version check needs
+// no such guard: a first install's worker is this page's own version.
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator) || !location.protocol.startsWith('http')) return;
 
   const hadController = !!navigator.serviceWorker.controller;
-
-  const register = () => {
-    navigator.serviceWorker.register('./sw.js').then((reg) => {
-      reg.update().catch(() => {});
-    }).catch(() => {});
-  };
-
-  if (document.readyState === 'complete') {
-    register();
-  } else {
-    window.addEventListener('load', register, { once: true });
-  }
-
-  if (!hadController) return;
-
   let reloaded = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
+  const reloadOntoNewVersion = (why) => {
     if (reloaded) return;
     reloaded = true;
+    diag.log('app-update-reload', { why, from: APP_VERSION });
     // Never yank the page out from under an offline-pack download or a
     // first model load — wait for it to finish (2 minutes at most).
     const started = Date.now();
@@ -1581,7 +1566,55 @@ function registerServiceWorker() {
       location.reload();
     };
     reloadWhenIdle();
-  });
+  };
+
+  // The app opens from the worker's saved copy (sw.js), so a new deploy
+  // reaches an open page only through the worker: once a newer one is
+  // active, this page is running the old files and reloads onto the new.
+  // Asked rather than only waited for — WebKit can move the page to the
+  // new worker without ever firing controllerchange (found in v3.1.3).
+  // One reload per target version, so a mismatch can never loop.
+  const checkActiveVersion = (reg) => {
+    const worker = reg && reg.active;
+    if (!worker || !('MessageChannel' in window)) return;
+    const channel = new MessageChannel();
+    channel.port1.onmessage = (event) => {
+      const v = event.data && event.data.version;
+      if (!v || v === APP_VERSION) return;
+      if (sessionStorage.getItem('lt_reloaded_for') === v) return;
+      sessionStorage.setItem('lt_reloaded_for', v);
+      reloadOntoNewVersion(`active worker is ${v}`);
+    };
+    try { worker.postMessage({ type: 'version' }, [channel.port2]); } catch (_) { /* old worker without the handler */ }
+  };
+
+  const register = () => {
+    navigator.serviceWorker.register('./sw.js').then((reg) => {
+      const check = () => checkActiveVersion(reg);
+      check();
+      reg.update().then(check, () => {});
+      reg.addEventListener('updatefound', () => {
+        const w = reg.installing;
+        if (w) w.addEventListener('statechange', () => { if (w.state === 'activated') check(); });
+      });
+      // An installed iPhone app usually resumes rather than relaunches:
+      // look for a deploy then too.
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') reg.update().then(check, () => {});
+      });
+    }).catch(() => {});
+  };
+
+  if (document.readyState === 'complete') {
+    register();
+  } else {
+    window.addEventListener('load', register, { once: true });
+  }
+
+  // First install (no controller at load) must not reload: that page is
+  // already the newest version.
+  if (!hadController) return;
+  navigator.serviceWorker.addEventListener('controllerchange', () => reloadOntoNewVersion('controllerchange'));
 }
 
 async function init() {

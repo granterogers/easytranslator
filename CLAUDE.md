@@ -245,48 +245,67 @@
 
 ## Cache-busting / auto-update
 
-- `sw.js` uses network-first with `cache: 'no-store'` for every same-origin
-  GET, falling back to the cache only when the network is unreachable. This
-  means an online launch always pulls the current deployed files rather
-  than a stale cached copy.
-- **The app must open with no usable internet — and "no internet" on a
-  phone usually means requests that HANG, not ones that fail** (one bar of
-  signal, Wi-Fi with nothing behind it, a captive portal). Airplane mode
-  fails instantly and always worked; a hang used to leave a blank screen
-  for a minute or more, because network-first had no time limit (fixed in
-  v3.1.1, requested: "ensure that the app can be loaded without internet
-  access"). Now, in `sw.js`:
-  - `launch()`: the page itself waits at most `LAUNCH_TIMEOUT_MS` (3 s)
-    for the network, then opens the saved copy; if `navigator.onLine` is
-    false it doesn't wait at all.
-  - **The choice is made once per launch and the page's files follow it**
-    (`cachedClients`, keyed by `resultingClientId`/`clientId`, plus a 60 s
-    `cachedLaunchAt` window where a browser gives no id): a page opened
-    from the cache gets its scripts and `models/registry.json` from the
-    cache too. Don't time out each script separately — a slow network
-    could then hand a fresh `main.js` to a page whose other modules are
-    an older saved version, and ES modules that don't match fail to link
-    (a dead app instead of an offline one). A network answer that arrives
-    after the saved copy was shown is saved for next time but doesn't
-    change that page's choice.
-  - `usable()`: only a plain same-origin 200 is shown or saved. An error
-    page or a redirect elsewhere never overwrites the good saved copy, and
-    loses to it when there is one.
-  - `install` fetches the shell with `cache: 'reload'`, so a stale file
-    from the browser's HTTP cache (Pages: max-age=600) can't end up saved
-    next to fresh ones right after a deploy.
-  `tests/e2e/weak-signal.spec.mjs` covers the hang (`setHanging()` in
-  `tests/serve.mjs`: connections open, nothing ever answers), an all-503
-  server, and coming back online (fresh files again). All three fail
-  against the v3.1.0 worker.
-- `sw.js`'s cache name is versioned (`translate-history-v${APP_VERSION}`),
-  so bumping the version also invalidates the old offline-fallback cache on
+- **The app opens from the service worker's saved copy, always** (v3.1.3,
+  asked: "why the app is so slow upon first load"). It used to be
+  network-first with `cache: 'no-store'`, so every launch waited on the
+  network — index.html, then main.js, then its six modules, then the
+  offline module's chain, one round trip after another, even with the
+  whole app saved. Measured over a simulated phone connection (150 ms /
+  400 ms round trips): UI after 1.1 s / 2.3 s on EVERY launch, offline
+  features after 1.9 s / 4.2 s. Now: 60–90 ms, whatever the connection;
+  only `sw.js` (the update check) goes out. A brand-new device's very
+  first visit still needs the network, once. In `sw.js`, `appFile()`
+  reads only this version's own cache (never an older one's, so a page
+  gets one consistent set of files — ES modules from two versions fail to
+  link); a missing file comes from the network, and only a plain
+  same-origin 200 is saved (`usable()`): an error page or a redirect
+  elsewhere is never saved over the good copy. `models/registry.json` is
+  likewise the saved copy at once, refreshed in the background.
+- **How a deploy still arrives, promptly:** the browser re-checks `sw.js`
+  on every launch (and `js/main.js` asks again via `reg.update()`, plus on
+  `visibilitychange` — an installed iPhone app usually resumes rather than
+  relaunches). A deploy changes `sw.js`: its version, and `SHELL_HASH`,
+  the app's fingerprint that `scripts/build-site.mjs` stamps in — so even
+  a change that forgot the version bump is noticed. The new worker
+  installs the new files into a NEW cache (`translate-history-v<version>
+  +<fingerprint>`, fetched with `cache: 'reload'` so nothing stale comes
+  from the HTTP cache) while the old one keeps serving, takes over, and
+  the page reloads once onto it. The page doesn't rely on
+  `controllerchange` alone: it also asks the active worker its version
+  (a `message` handshake) and reloads once per target version
+  (`lt_reloaded_for` in sessionStorage, so a mismatch can never loop).
+- **Two WebKit traps found doing this (v3.1.3) — don't undo either:**
+  - Module URLs carry the fingerprint (`main.js?v=<hash>`, and every
+    relative import, rewritten by `scripts/build-site.mjs`; `appFile()`
+    matches with `ignoreSearch`). WebKit keeps scripts in a memory cache
+    keyed by URL, and on the reload onto a new version ran the OLD ones
+    from there without asking the service worker — about half the time.
+    The tests' fake deploy (`scripts/derive-site.mjs --version-suffix`)
+    changes the fingerprint too, as a real deploy does.
+  - No `<link rel="modulepreload">` in index.html: WebKit served the
+    preloaded modules past the service worker from that same memory
+    cache, so the app never moved onto a new version. It would only have
+    saved one round trip on a first visit.
+  `tests/e2e/launch-speed.spec.mjs` covers: an online launch fetches
+  nothing but `sw.js` (and the background catalogue refresh), a deploy
+  still arrives (page reloads onto v2, one shell cache left), the build
+  stamped the fingerprint, and no modulepreload.
+- **No usable internet** — on a phone that usually means requests that
+  HANG (one bar of signal, Wi-Fi with nothing behind it, a captive
+  portal), not ones that fail. Network-first left a blank screen for a
+  minute or more there (v3.1.1 added a 3 s launch timeout; v3.1.3's
+  saved-copy-first made it unnecessary — nothing waits on the network
+  any more). `tests/e2e/weak-signal.spec.mjs` covers the hang
+  (`setHanging()` in `tests/serve.mjs`: connections open, nothing ever
+  answers) and an all-503 server (not shown, not saved over the app).
+- `sw.js`'s cache name is versioned (`translate-history-v${APP_VERSION}+${SHELL_HASH}`),
+  so a new version or fingerprint also invalidates the old offline-fallback cache on
   `activate` — `activate`'s cleanup only ever deletes keys starting with
   `CACHE_PREFIX`, never anything outside it, in case something else on the
   origin ever uses Cache Storage too.
 - `js/main.js` reloads the page once when a new service worker takes
-  control (`controllerchange`), so a fresh deploy takes effect immediately
-  instead of waiting for a manual refresh — deferred (2 minutes at most)
+  control (`controllerchange`, or the version handshake above), so a
+  fresh deploy takes effect within a second or two of launch — deferred (2 minutes at most)
   while an offline download or first model load is running. Downloaded
   models live in `offline-models-v1`, outside `CACHE_PREFIX`, so a version
   bump never deletes them (see "Offline translation" below).
@@ -636,8 +655,8 @@ only with `?test=1`.
 deliberately **outside** `CACHE_PREFIX`, so a version bump's cleanup never
 deletes downloaded packs — and a miss goes to the network **without**
 storing (only an explicit download stores). Range requests and the
-download's own requests (`?download=1`, or `cache: 'no-store'`) are never intercepted. `models/registry.json` is network-first with a cached
-fallback; a 404 catalogue just means offline is unavailable, no error. The
+download's own requests (`?download=1`, or `cache: 'no-store'`) are never intercepted. `models/registry.json` is the saved copy at once, refreshed in the background (the network when nothing is
+saved yet); a 404 catalogue just means offline is unavailable, no error. The
 `controllerchange` reload is deferred while a download or first model load
 runs (`offline.isBusy()`), 2 minutes at most.
 

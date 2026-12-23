@@ -65,7 +65,7 @@ test('flow 10 — update during a download keeps packs and defers the reload', a
 
     const keysAfter = await page.evaluate(() => caches.keys());
     expect(keysAfter).not.toContain(oldShell);
-    expect(keysAfter.some((k) => /translate-history-v.*-v2$/.test(k))).toBe(true);
+    expect(keysAfter.some((k) => /^translate-history-v[^+]*-v2\+/.test(k)), 'the new version has its own cache (version + app fingerprint)').toBe(true);
     expect(keysAfter).toContain('offline-models-v1');
     expect(await page.textContent('#versionTag')).toMatch(/-v2$/);
     const packs = await hooks(page, 'packs');

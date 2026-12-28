@@ -326,7 +326,7 @@ function isIosSafariTab() {
 
 let ui = null;
 
-// elements: { button, label, sheet, settingsSection, settingsList, settingsUsage }
+// elements: { button, label (the line under the strip's title), sheet, settingsSection, settingsList, settingsUsage }
 // hooks: { getPair(), showToast(msg), showError(msg), hideError(), onReady(), onPacksChanged() }
 export function mountUi(elements, hooks) {
   ui = { el: elements, hooks, tickTimer: null, renderToken: 0 };
@@ -336,10 +336,13 @@ export function mountUi(elements, hooks) {
   packsChanged(); // startup may have dropped packs whose files the browser evicted
 }
 
-// The short word under the button's icon.
-function setCaption(text) {
-  const caption = ui.el.button.querySelector('.offline-btn-text');
-  if (caption) caption.textContent = text;
+// The strip's three texts: a title, one line under it (#offlineLabel), and
+// the short action word on the right.
+function setTexts(title, line, action) {
+  const b = ui.el.button;
+  b.querySelector('.offline-btn-title').textContent = title;
+  ui.el.label.textContent = line;
+  b.querySelector('.offline-btn-text').textContent = action;
 }
 
 async function refreshUi() {
@@ -353,49 +356,44 @@ async function refreshUi() {
 }
 
 function renderButton(status) {
-  const { button, label } = ui.el;
+  const { button } = ui.el;
   if (ui.tickTimer && status.state === 'ready') return; // let the tick finish
   button.dataset.state = status.state;
   const name = status.code ? getLanguageName(status.code) : '';
   const show = ['downloadable', 'redownload', 'resumable', 'native-downloadable', 'downloading', 'unsupported-device'].includes(status.state);
   button.hidden = !show;
-  label.hidden = true;
   button.classList.remove('is-tick');
   button.style.removeProperty('--progress');
   if (!show) return;
-  setCaption({ resumable: 'Resume', 'unsupported-device': 'Retry' }[status.state] || 'Offline');
   if (status.state === 'downloading') {
     const pct = status.total ? Math.round((status.loaded / status.total) * 100) : 0;
     button.style.setProperty('--progress', `${pct}%`);
-    setCaption(`${pct}%`);
+    setTexts(`Downloading ${name}…`, `${pct}% of ${fmtMB(status.total)}`, `${pct}%`);
     button.setAttribute('aria-label', `Downloading ${name} for offline use, ${pct}%`);
-    label.textContent = `Downloading ${name} · ${pct}% of ${fmtMB(status.total)}`;
-    label.hidden = false;
   } else if (status.state === 'unsupported-device') {
+    setTexts('Offline translation stopped loading', 'Try again', 'Retry');
     button.setAttribute('aria-label', 'Offline translation stopped loading on this device. Try again');
-    label.textContent = 'Try again';
-    label.hidden = false;
   } else if (status.state === 'resumable') {
+    setTexts(`Use ${name} offline`, `Download stopped at ${status.pct}% · tap to resume`, 'Resume');
     button.setAttribute('aria-label', `Resume downloading ${name} for offline use (${status.pct}% done)`);
-    label.textContent = `${name} stopped at ${status.pct}% · tap ↻ to resume`;
-    label.hidden = false;
   } else if (status.state === 'native-downloadable') {
+    setTexts('Use these languages offline', 'Download once · works without internet', 'Download');
     button.setAttribute('aria-label', 'Download this language pair for offline use');
   } else {
-    const verb = status.state === 'redownload' ? 'Re-download' : 'Download';
-    button.setAttribute('aria-label', `${verb} ${name} for offline use (${fmtMB(status.bytes)})`);
+    const again = status.state === 'redownload';
+    setTexts(`Use ${name} offline`, `${again ? 'Download again' : 'Download once'} · ${fmtMB(status.bytes)}`, 'Download');
+    button.setAttribute('aria-label', `${again ? 'Re-download' : 'Download'} ${name} for offline use (${fmtMB(status.bytes)})`);
   }
 }
 
 function showTick() {
-  const { button, label } = ui.el;
+  const { button } = ui.el;
   button.hidden = false;
   button.dataset.state = 'done';
   button.classList.add('is-tick');
   button.style.removeProperty('--progress');
-  setCaption('Ready');
+  setTexts('Ready to use offline', 'Works without internet now', 'Done');
   button.setAttribute('aria-label', 'Downloaded for offline use');
-  label.hidden = true;
   clearTimeout(ui.tickTimer);
   ui.tickTimer = setTimeout(() => { ui.tickTimer = null; refreshUi(); }, 2500);
 }
@@ -409,8 +407,9 @@ function onButtonClick() {
     try {
       p = native.downloadFromGesture([[source, target], [target, source]].filter(([a, b]) => native.mapCode(a) && native.mapCode(b)), (fraction) => {
         ui.el.button.dataset.state = 'downloading';
-        ui.el.button.style.setProperty('--progress', `${Math.round(fraction * 100)}%`);
-        setCaption(`${Math.round(fraction * 100)}%`);
+        const pct = Math.round(fraction * 100);
+        ui.el.button.style.setProperty('--progress', `${pct}%`);
+        setTexts('Downloading…', `${pct}%`, `${pct}%`);
       });
     } catch (err) {
       p = Promise.reject(err);
@@ -587,7 +586,7 @@ export async function renderSettings() {
   if (!s.packs.length) {
     const empty = document.createElement('li');
     empty.className = 'offline-empty';
-    empty.textContent = 'None yet. Pick a language marked “downloadable”, then tap the cloud tile beside it.';
+    empty.textContent = 'None yet. Pick a language marked ⬇️, then tap Download under the languages.';
     settingsList.appendChild(empty);
   }
   for (const p of s.packs.sort((a, b) => getLanguageName(a.code).localeCompare(getLanguageName(b.code)))) {

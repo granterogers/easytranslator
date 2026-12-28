@@ -39,8 +39,9 @@ translation saved automatically to a searchable local history.
 - The language dropdowns are short: languages you've downloaded for
   offline use at the top, then a few you used recently, then the popular
   ones (English, Spanish, French, German, Chinese, Portuguese). Languages
-  that can be downloaded for offline use say so ("Spanish ·
-  downloadable"). "More languages…" at the bottom opens the full list
+  that can be downloaded for offline use carry a ⬇️ icon, and once you
+  pick one, a "Use … offline" strip under the dropdowns downloads it in
+  one tap. "More languages…" at the bottom opens the full list
   with a search box, grouped into Downloaded, Can be downloaded and
   Online only. Constructed and dead languages (Esperanto, Latin and the
   like) aren't offered.

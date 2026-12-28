@@ -50,17 +50,19 @@ const diagLog = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('l
 const logHas = (page, event) => expect.poll(async () => (await diagLog(page)).some((e) => e.event === event), { timeout: 5000 }).toBe(true);
 const modelFiles = (stats) => Object.keys(stats).filter((k) => k.startsWith('models/v1/'));
 
-test('download button sits in the language row', async ({ browser }, testInfo) => {
+test('download strip sits straight under the language dropdowns', async ({ browser }, testInfo) => {
   await withApp(browser, testInfo, async ({ page }) => {
     const btn = page.getByTestId('offline-download');
     await expect(btn).toBeVisible({ timeout: 15000 });
-    // Inside #langRow, level with the target-language dropdown — no row of its own.
+    // Part of #langRow (so collapsing the row hides it too), on its own line
+    // right under the target-language dropdown, as wide as the row.
     expect(await btn.evaluate((b) => b.closest('#langRow') !== null)).toBe(true);
     const b = await btn.boundingBox();
     const sel = await page.locator('#targetLang').boundingBox();
-    expect(b.y + b.height / 2).toBeGreaterThan(sel.y);
-    expect(b.y + b.height / 2).toBeLessThan(sel.y + sel.height);
-    expect(b.x).toBeGreaterThanOrEqual(sel.x + sel.width - 1);
+    const row = await page.locator('#langRow').boundingBox();
+    expect(b.y).toBeGreaterThanOrEqual(sel.y + sel.height - 1);
+    expect(b.y - (sel.y + sel.height)).toBeLessThan(24);
+    expect(Math.abs(b.width - row.width)).toBeLessThanOrEqual(2);
   });
 });
 

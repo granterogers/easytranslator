@@ -236,14 +236,16 @@ function shortListGroups(selected) {
 }
 
 // A native <option> can only hold text, so a language that can be
-// downloaded (but isn't yet) says so in words. The closed dropdown shows
-// the plain name (see updateLanguageFaces()).
+// downloaded (but isn't yet) carries a download emoji after its name — an
+// icon, not a word (v3.1.5: "instead of saying downloadable… put an icon").
+// The closed dropdown's face shows the plain name (updateLanguageFaces()).
+const DOWNLOADABLE_MARK = '\u2B07\uFE0F'; // ⬇️
 function shortListHtml(selected, withAuto) {
   const available = offlineAvailableLanguages();
   const downloaded = new Set(downloadedLanguages());
   const option = (c) => {
     const name = languageNames.get(c);
-    const label = available.has(c) && !downloaded.has(c) ? `${name} · downloadable` : name;
+    const label = available.has(c) && !downloaded.has(c) ? `${name}  ${DOWNLOADABLE_MARK}` : name;
     return `<option value="${c}">${escapeHtml(label)}</option>`;
   };
   let html = withAuto ? '<option value="auto">Detect language</option>' : '';

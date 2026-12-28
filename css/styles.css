@@ -144,27 +144,31 @@ button, input, select, textarea {
 .lang-row[hidden] { display: none; }
 
 .lang-row {
-  /* flex, not a fixed grid: the offline download button (when shown) takes
-     its place at the end of this row instead of needing a row of its own */
+  /* The two dropdowns and the swap button on one line; the offline
+     download strip (when shown) wraps onto its own line underneath. */
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 10px 8px;
   margin: 0 0 18px;
 }
 
-/* A dropdown: a styled face (name + chevron) with the real <select> laid
-   over it, invisible, so a tap opens the phone's own picker. The face can
-   truncate a long name cleanly, which a bare <select> can't. */
+/* A dropdown: a styled face ("From"/"To" over the language name, and a
+   chevron) with the real <select> laid over it, invisible, so a tap opens
+   the phone's own picker. The face can truncate a long name cleanly,
+   which a bare <select> can't. */
 .lang-pick {
   position: relative;
   flex: 1 1 0;
   min-width: 0;
-  height: 48px;
+  height: 60px;
   display: flex;
-  align-items: center;
-  padding: 0 30px 0 14px;
-  border-radius: var(--radius-md);
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 0 28px 0 14px;
+  border-radius: var(--radius-lg);
   border: 1px solid var(--border);
   background: var(--bg-elevated);
   box-shadow: var(--shadow-card);
@@ -174,19 +178,27 @@ button, input, select, textarea {
 .lang-pick:active { background: var(--border); }
 .lang-pick:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
 
+.lang-pick-caption {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
 .lang-pick-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 16px;
+  font-size: 17px;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 
 .lang-pick-chevron {
   position: absolute;
-  right: 8px;
+  right: 7px;
   top: 50%;
   width: 20px;
   height: 20px;
@@ -209,18 +221,10 @@ button, input, select, textarea {
   cursor: pointer;
 }
 
-/* While the download button shares the row, give the names a little more
-   room, so "Portuguese" still fits on a 375 px-wide iPhone. */
-.lang-row:has(.offline-btn:not([hidden])) { gap: 6px; }
-.lang-row:has(.offline-btn:not([hidden])) .swap-btn { width: 34px; min-width: 34px; }
-.lang-row:has(.offline-btn:not([hidden])) .lang-pick { padding: 0 22px 0 11px; }
-.lang-row:has(.offline-btn:not([hidden])) .lang-pick-name { font-size: 15px; }
-.lang-row:has(.offline-btn:not([hidden])) .lang-pick-chevron { right: 3px; width: 18px; height: 18px; margin-top: -9px; }
-
 .swap-btn {
-  border-radius: var(--radius-md);
+  border-radius: 50%;
   width: 44px;
-  height: 48px;
+  height: 44px;
   min-width: 44px;
   box-shadow: var(--shadow-card);
   transition: transform 0.25s ease;
@@ -765,61 +769,98 @@ button, input, select, textarea {
 
 /* ---------- Offline (on-device) translation ---------- */
 
-/* A tile the height of the dropdowns, tinted with the accent so it reads
-   as an action: icon on top, one word under it. While downloading, the
-   word is the percentage and a thin bar fills along the bottom
-   (--progress is set from JS). */
+/* The offline download strip: full width, on its own line under the
+   dropdowns. Icon in a tinted circle, a title and one line under it, the
+   action word on the right; while downloading, a thin bar fills along the
+   bottom (--progress is set from JS). */
 .offline-btn {
-  flex: 0 0 auto;
-  width: 46px;
-  height: 48px;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  color: var(--accent);
-  background-color: var(--bg-elevated);
-  background-color: color-mix(in srgb, var(--accent) 13%, var(--bg-elevated));
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  flex: 1 0 100%;
   position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 10px 14px 10px 10px;
+  overflow: hidden;
+  text-align: left;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-elevated);
+  background-color: color-mix(in srgb, var(--accent) 9%, var(--bg-elevated));
+  box-shadow: var(--shadow-card);
+  color: var(--text);
+  cursor: pointer;
   transition: background-color 0.2s ease, transform 0.1s ease;
   -webkit-tap-highlight-color: transparent;
 }
 
 .offline-btn[hidden] { display: none; }
-.offline-btn:active { transform: scale(0.95); }
+.offline-btn:active { transform: scale(0.985); }
+
+.offline-btn-icon {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+}
+
 .offline-btn svg { width: 22px; height: 22px; fill: currentColor; display: none; }
-.offline-btn-text {
-  font-size: 10px;
-  line-height: 12px;
-  font-weight: 700;
-  letter-spacing: 0.01em;
+
+.offline-btn-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.offline-btn-title {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.offline-label {
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--text-dim);
   font-variant-numeric: tabular-nums;
 }
+
+.offline-btn-text {
+  flex: 0 0 auto;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
 .offline-btn[data-state="downloadable"] .offline-icon-download,
 .offline-btn[data-state="redownload"] .offline-icon-download,
 .offline-btn[data-state="native-downloadable"] .offline-icon-download,
 .offline-btn[data-state="downloading"] .offline-icon-download { display: block; }
 .offline-btn[data-state="downloading"] .offline-icon-download { animation: offline-pulse 1.4s ease-in-out infinite; }
-.offline-btn[data-state="downloading"] { padding-bottom: 5px; }
+.offline-btn[data-state="downloading"] .offline-btn-text { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
 .offline-btn[data-state="downloading"]::after {
   content: '';
   position: absolute;
-  left: 8px;
-  right: 8px;
-  bottom: 4px;
+  left: 0;
+  right: 0;
+  bottom: 0;
   height: 3px;
-  border-radius: 2px;
   background:
     linear-gradient(var(--accent), var(--accent)) left center / var(--progress, 0%) 100% no-repeat,
     var(--overlay-subtle);
 }
-.offline-btn.is-tick { background-color: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
+.offline-btn.is-tick .offline-btn-icon { background: var(--accent); color: var(--accent-contrast); }
 .offline-btn.is-tick .offline-icon-tick { display: block; }
 .offline-btn[data-state="unsupported-device"] .offline-icon-retry,
 .offline-btn[data-state="resumable"] .offline-icon-retry { display: block; }
@@ -832,24 +873,6 @@ button, input, select, textarea {
 @media (prefers-reduced-motion: reduce) {
   .offline-btn[data-state="downloading"] .offline-icon-download { animation: none; }
 }
-
-/* One short line in the language row's bottom margin, so it costs no
-   height: only while downloading or after a stop. */
-.offline-label {
-  position: absolute;
-  top: calc(100% + 1px);
-  right: 0;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 12px;
-  line-height: 14px;
-  color: var(--text-dim);
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.offline-label[hidden] { display: none; }
 
 .problem-log-summary { margin: 0 0 12px; font-size: 14px; line-height: 1.4; color: var(--text-dim); }
 .problem-log-actions { display: flex; gap: 8px; }

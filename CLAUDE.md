@@ -543,17 +543,24 @@ again", which resets the marker. This is what keeps an old/low-memory phone
 from crash-looping.
 
 **Downloads are opt-in**, one tap per language on `#offlineBtn`
-(`data-testid="offline-download"`), which sits **in `#langRow`, right after
-the target dropdown** — explicitly requested, so it never costs a row of its
-own. Since v3.1 it's a tile the height of the dropdowns (accent-tinted,
-cloud icon, one word under it: "Offline", the percentage plus a thin bar
-while downloading, "Resume", "Retry", "Ready") — the earlier 36 px bare
-icon was called "small and crappy looking". While it's shown the row
-tightens (narrower swap button, 15 px names) so "Portuguese" still fits on
-a 375 px-wide iPhone; 320 px phones truncate (with an ellipsis, on the
-dropdown face). Its one-line status (`#offlineLabel`: "Downloading Portuguese · 45% of
-70 MB", "Portuguese stopped at 60% · tap ↻ to resume", "Try again") sits in
-the row's bottom margin. Both directions (xx→en, en→xx) per language.
+(`data-testid="offline-download"`). Since v3.1.5 it's a **full-width strip
+on its own line straight under the dropdowns**, still inside `#langRow`
+(which wraps; collapsing the row hides it too): a cloud icon in a tinted
+circle, a title ("Use Portuguese offline", "Downloading Portuguese…"),
+one line under it (`#offlineLabel`: "Download once · 70 MB", "45% of
+70 MB", "Download stopped at 60% · tap to resume", "Try again"), an action
+pill on the right ("Download", the percentage, "Resume", "Retry", "Done"),
+and a thin progress bar along the bottom while downloading. History of
+this placement, so it isn't flip-flopped again: v3.0 put it beside the
+target dropdown on request ("not taking up unnecessarily vertical screen
+real estate"); v3.1 made it a tile there (the bare icon was "small and
+crappy looking"), which meant squeezing the row; v3.1.5 moved it to its
+own line on request ("considering how much vertical real estate we
+have… you don't need to squish the top part… spread them over a couple
+of lines"). With the row no longer shared, the dropdowns are 60 px faces
+with a "From"/"To" caption over a 17 px name, and "Portuguese" fits on a
+375 px iPhone (320 px phones truncate with an ellipsis). Both directions
+(xx→en, en→xx) per language.
 
 **How a download works — rebuilt after a real iPhone report** ("error
 downloading Portuguese, then the app totally froze"; the server files were
@@ -739,7 +746,8 @@ Revisit only if real devices are seen killing the tab during model load.
   fetches only the missing file), a 404 (not retried, "problem with the
   app"), and no connection at all. `tests/e2e/language-picker.spec.mjs`
   covers the short list, the sheet (search, Done, picking), Downloaded at
-  the top (also after a reload), swap across lists, the button tile's size,
+  the top (also after a reload), swap across lists, the download strip under
+  the dropdowns, the ⬇️ marking and the sections, no Esperanto,
   and the romanized line (Thai from the mocked `dt=rm` segment and saved
   to history, Chinese from the pinyin table, Hindi on-device, none for
   Spanish). Providers are always mocked
@@ -879,6 +887,9 @@ Revisit only if real devices are seen killing the tab during model load.
   active tab's icon sits in an accent pill. Sheets slide up with a grip
   (motion off under `prefers-reduced-motion`). The textarea and its
   overlay moved to 16 px padding together — they must stay identical.
+  v3.1.5 used the vertical room the app has instead of squeezing the top:
+  two-line dropdown faces ("From"/"To") with a round swap button between
+  them, and the offline download strip on its own line underneath.
 - No app header — removed to save vertical space. There IS a Settings
   tab (three tabs total: Translate, History, Settings, gear icon,
   `#view-settings`) — this was deliberately re-added by request after a
@@ -947,19 +958,20 @@ Revisit only if real devices are seen killing the tab during model load.
   so the next launch marks them before the offline module loads. The
   offline module calls `onPacksChanged` once the catalogue is known (at
   mount, and when a catalogue that failed at startup arrives later). An
-  `<option>` holds only text, so a not-yet-downloaded one reads
-  "Spanish · downloadable"; downloaded ones are already under
-  "Downloaded". The sheet groups languages into **Downloaded**, **Can be
+  `<option>` holds only text, so a not-yet-downloaded one carries a
+  download emoji after the name — "Spanish  ⬇️" (`DOWNLOADABLE_MARK`;
+  v3.1.5 asked for an icon instead of the word "downloadable" it said in
+  v3.1.4); downloaded ones are already under "Downloaded". The sheet groups languages into **Downloaded**, **Can be
   downloaded** (each with a cloud icon, `data-testid="lang-downloadable"`)
   and **Online only**, A–Z within each, sticky headers, and the search
   hides a section left empty. The browser's own Translator API (Chrome)
-  may cover more pairs than this marks; the download tile still appears
+  may cover more pairs than this marks; the download strip still appears
   for those — the marking reflects the packs this site ships.
 - **The dropdowns are invisible `<select>`s over a styled face**
   (`.lang-pick`: `#sourceLangName` / `#targetLangName` plus a chevron;
   the select is `opacity: 0`, stretched over the face's border). A tap
   still opens the phone's own picker; the face shows the plain name
-  (never "· downloadable") and truncates with an ellipsis, which a bare
+  (never the ⬇️) under a "From"/"To" caption, and truncates with an ellipsis, which a bare
   `<select>` can't. `setLanguages()` updates the faces
   (`updateLanguageFaces()`), which is one more reason every pair change
   must go through it. Tests still drive the selects themselves

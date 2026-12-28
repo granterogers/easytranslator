@@ -20,7 +20,7 @@
 //
 // Keep APP_VERSION in sync with js/version.js (this file can't import it —
 // it runs as a classic worker script, not a module) — bump both on deploy.
-const APP_VERSION = '3.1.4';
+const APP_VERSION = '3.1.5';
 const CACHE_PREFIX = 'translate-history-v';
 // Replaced at build time with a hash of every app file; 'dev' when served
 // straight from the repository.

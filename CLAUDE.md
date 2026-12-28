@@ -550,7 +550,8 @@ cloud icon, one word under it: "Offline", the percentage plus a thin bar
 while downloading, "Resume", "Retry", "Ready") — the earlier 36 px bare
 icon was called "small and crappy looking". While it's shown the row
 tightens (narrower swap button, 15 px names) so "Portuguese" still fits on
-a 375 px-wide iPhone; 320 px phones truncate. Its one-line status (`#offlineLabel`: "Downloading Portuguese · 45% of
+a 375 px-wide iPhone; 320 px phones truncate (with an ellipsis, on the
+dropdown face). Its one-line status (`#offlineLabel`: "Downloading Portuguese · 45% of
 70 MB", "Portuguese stopped at 60% · tap ↻ to resume", "Try again") sits in
 the row's bottom margin. Both directions (xx→en, en→xx) per language.
 
@@ -865,6 +866,19 @@ Revisit only if real devices are seen killing the tab during model load.
 
 ## UI layout
 
+- **Look (v3.1.4 clean-up, asked: "slicker, better spaced out")**: cards
+  share one recipe — `--radius-lg` corners, `--border`, `--shadow-card`
+  (defined in both themes). The result card (`.result-text-wrap`) is
+  accent-tinted and holds the translation AND its romanized line
+  (`#resultRomanized`, under a hairline); `#resultText` itself has no box
+  any more, so `fitResultFontSize()` and copy (`textContent`) are
+  unchanged. Settings is grouped: small uppercase section labels
+  (`h3.settings-label`) over `.settings-card`s; the pause slider's value
+  sits right-aligned in `#phraseGapValue`; problem-log buttons are
+  `.pill-btn`s. History rows put the time beside the delete button. The
+  active tab's icon sits in an accent pill. Sheets slide up with a grip
+  (motion off under `prefers-reduced-motion`). The textarea and its
+  overlay moved to 16 px padding together — they must stay identical.
 - No app header — removed to save vertical space. There IS a Settings
   tab (three tabs total: Translate, History, Settings, gear icon,
   `#view-settings`) — this was deliberately re-added by request after a
@@ -923,10 +937,46 @@ Revisit only if real devices are seen killing the tab during model load.
   **Popular** (`POPULAR_LANGUAGES`: en, es, fr, de, zh, pt), deduped in
   that order, then a last option **"More languages…"** (`__more`). The
   source dropdown also starts with "Detect language".
+- **Languages that can be downloaded are marked** (asked for in v3.1.4:
+  "only some languages support download… it needs to indicate in the list
+  those that can be downloaded"). Only the languages in
+  `offline-languages.json` have packs; `offlineAvailableLanguages()` in
+  `js/main.js` reads `offline.downloadableLanguages()` (the catalogue's
+  `$languages` mapped back through `TO_PACK`, English left out — it's the
+  other half of every pack), and remembers it in `lt_offline_available`
+  so the next launch marks them before the offline module loads. The
+  offline module calls `onPacksChanged` once the catalogue is known (at
+  mount, and when a catalogue that failed at startup arrives later). An
+  `<option>` holds only text, so a not-yet-downloaded one reads
+  "Spanish · downloadable"; downloaded ones are already under
+  "Downloaded". The sheet groups languages into **Downloaded**, **Can be
+  downloaded** (each with a cloud icon, `data-testid="lang-downloadable"`)
+  and **Online only**, A–Z within each, sticky headers, and the search
+  hides a section left empty. The browser's own Translator API (Chrome)
+  may cover more pairs than this marks; the download tile still appears
+  for those — the marking reflects the packs this site ships.
+- **The dropdowns are invisible `<select>`s over a styled face**
+  (`.lang-pick`: `#sourceLangName` / `#targetLangName` plus a chevron;
+  the select is `opacity: 0`, stretched over the face's border). A tap
+  still opens the phone's own picker; the face shows the plain name
+  (never "· downloadable") and truncates with an ellipsis, which a bare
+  `<select>` can't. `setLanguages()` updates the faces
+  (`updateLanguageFaces()`), which is one more reason every pair change
+  must go through it. Tests still drive the selects themselves
+  (`selectOption`, `inputValue`); Playwright treats `opacity: 0` as
+  visible.
+- **Constructed and dead languages are never offered**
+  (`EXCLUDED_LANGUAGES` in `js/main.js`: Esperanto, Interlingua,
+  Interlingue, Ido, Volapük, Lojban, Toki Pona, Latin), filtered in
+  `renderLanguageOptions()` so it covers the built-in list and any
+  server's live list alike (asked for in v3.1.4: "remove daft languages
+  like esperanto"). The mocked server list in `tests/helpers.mjs` offers
+  Esperanto on purpose, so the test proves it's filtered.
 - A native `<select>` can't grow in place on iOS (choosing an option
   closes the picker, and it can't be reopened from script), so "More
   languages…" opens `#langSheet` (`openLanguageSheet()`): a bottom sheet
-  with every language A–Z, a search box, "Downloaded" badges and Done.
+  with every language (in the sections above), a search box, "Downloaded"
+  badges and Done.
   `onSelectChange()` first puts the select back on its previous value
   (`select.dataset.value`), so `__more` never reaches `onLangChange()`.
   Picking from the sheet records the language as recent, so it's in the

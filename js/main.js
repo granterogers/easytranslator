@@ -38,6 +38,8 @@ const el = {
   langRow: $('langRow'),
   sourceLang: $('sourceLang'),
   targetLang: $('targetLang'),
+  sourceLangName: $('sourceLangName'),
+  targetLangName: $('targetLangName'),
   swapBtn: $('swapBtn'),
   sourceText: $('sourceText'),
   sourceOverlay: $('sourceOverlay'),
@@ -89,6 +91,14 @@ const POPULAR_LANGUAGES = ['en', 'es', 'fr', 'de', 'zh', 'pt'];
 const MAX_RECENT_SHOWN = 4;
 const MORE_LANGUAGES = '__more';
 const OFFLINE_PACKS_KEY = 'lt_offline_packs'; // written by js/offline/storage.js
+// Which languages this deploy can download for offline use, as the offline
+// module last reported it — so the lists can mark them on the next launch
+// before that module has loaded.
+const OFFLINE_AVAILABLE_KEY = 'lt_offline_available';
+// Never offered, whatever a server's language list says: constructed and
+// dead languages nobody needs from a phrase translator (asked for in
+// v3.1.4: "remove daft languages like esperanto").
+const EXCLUDED_LANGUAGES = new Set(['eo', 'ia', 'ie', 'io', 'vo', 'jbo', 'tok', 'la']);
 
 let languages = [];
 let languageNames = new Map();
@@ -178,6 +188,29 @@ function downloadedLanguages() {
   return Object.keys(packs).filter((c) => languageNames.has(c) && c !== 'auto').sort(byLanguageName);
 }
 
+// Languages that can be downloaded for offline use on this deploy (not
+// necessarily downloaded yet). English is the other half of every pack.
+function offlineAvailableLanguages() {
+  let codes = null;
+  if (offline) {
+    try { codes = offline.downloadableLanguages(); } catch (_) { codes = null; }
+  }
+  if (!codes || !codes.length) {
+    try { codes = JSON.parse(localStorage.getItem(OFFLINE_AVAILABLE_KEY) || '[]'); } catch (_) { codes = []; }
+  }
+  return new Set(Array.isArray(codes) ? codes : []);
+}
+
+// The offline module reported its catalogue (or a pack changed): remember
+// what can be downloaded for the next launch and redraw the lists.
+function onOfflineLanguagesChanged() {
+  try {
+    const codes = offline.downloadableLanguages();
+    if (codes.length) localStorage.setItem(OFFLINE_AVAILABLE_KEY, JSON.stringify(codes));
+  } catch (_) { /* cosmetic */ }
+  setLanguages(currentSource(), currentTarget());
+}
+
 function byLanguageName(a, b) {
   return (languageNames.get(a) || a).localeCompare(languageNames.get(b) || b);
 }
@@ -202,8 +235,17 @@ function shortListGroups(selected) {
   return [['Downloaded', downloaded], ['Recent', recent], ['Popular', popular]].filter(([, codes]) => codes.length);
 }
 
+// A native <option> can only hold text, so a language that can be
+// downloaded (but isn't yet) says so in words. The closed dropdown shows
+// the plain name (see updateLanguageFaces()).
 function shortListHtml(selected, withAuto) {
-  const option = (c) => `<option value="${c}">${escapeHtml(languageNames.get(c))}</option>`;
+  const available = offlineAvailableLanguages();
+  const downloaded = new Set(downloadedLanguages());
+  const option = (c) => {
+    const name = languageNames.get(c);
+    const label = available.has(c) && !downloaded.has(c) ? `${name} · downloadable` : name;
+    return `<option value="${c}">${escapeHtml(label)}</option>`;
+  };
   let html = withAuto ? '<option value="auto">Detect language</option>' : '';
   for (const [label, codes] of shortListGroups(selected)) {
     html += `<optgroup label="${label}">${codes.map(option).join('')}</optgroup>`;
@@ -212,8 +254,9 @@ function shortListHtml(selected, withAuto) {
 }
 
 function renderLanguageOptions(list) {
-  languages = [...list].sort((a, b) => a.name.localeCompare(b.name));
-  languageNames = new Map(list.map((l) => [l.code, l.name]));
+  const kept = list.filter((l) => !EXCLUDED_LANGUAGES.has(l.code));
+  languages = [...kept].sort((a, b) => a.name.localeCompare(b.name));
+  languageNames = new Map(kept.map((l) => [l.code, l.name]));
   languageNames.set('auto', 'Detect language');
 }
 
@@ -227,6 +270,15 @@ function setLanguages(source, target) {
   el.targetLang.value = target;
   el.sourceLang.dataset.value = source;
   el.targetLang.dataset.value = target;
+  updateLanguageFaces();
+}
+
+// The dropdowns are invisible native <select>s laid over a styled face
+// (so tapping still opens the phone's own picker); the face shows the
+// selected language's plain name.
+function updateLanguageFaces() {
+  el.sourceLangName.textContent = languageNames.get(currentSource()) || '';
+  el.targetLangName.textContent = languageNames.get(currentTarget()) || '';
 }
 
 const currentSource = () => el.sourceLang.dataset.value || el.sourceLang.value;
@@ -254,13 +306,21 @@ function refreshLanguageOptions(list) {
 
 // ---------- Full language list (#langSheet) ----------
 //
-// Opened by "More languages…". A bottom sheet with every language A–Z, a
-// search box, and the downloaded ones marked. Picking one selects it (and
-// records it as recent, so it's in the short list next time).
+// Opened by "More languages…". A bottom sheet with every language, a search
+// box, and sections that say what works offline: "Downloaded", "Can be
+// downloaded" (asked for in v3.1.4: "only some languages support download…
+// it needs to indicate in the list those that can be downloaded"), then
+// everything else, A–Z within each. Picking one selects it (and records it
+// as recent, so it's in the short list next time).
+const ICON_TICK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.2l-3.5-3.5L4 14.2l5 5 11-11-1.4-1.4z"/></svg>';
+const ICON_CLOUD = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM17 13l-5 5-5-5h3V9h4v4h3z"/></svg>';
+const ICON_SEARCH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 5L20.49 19l-5-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>';
+
 function openLanguageSheet(kind) {
   const sheet = el.langSheet;
   const selected = kind === 'source' ? currentSource() : currentTarget();
   const downloaded = new Set(downloadedLanguages());
+  const available = offlineAvailableLanguages();
   sheet.textContent = '';
 
   const panel = document.createElement('div');
@@ -268,6 +328,10 @@ function openLanguageSheet(kind) {
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-modal', 'true');
   panel.setAttribute('aria-labelledby', 'langSheetTitle');
+
+  const grip = document.createElement('div');
+  grip.className = 'sheet-grip';
+  grip.setAttribute('aria-hidden', 'true');
 
   const head = document.createElement('div');
   head.className = 'lang-sheet-head';
@@ -282,6 +346,9 @@ function openLanguageSheet(kind) {
   done.dataset.testid = 'lang-sheet-close';
   head.append(title, done);
 
+  const searchWrap = document.createElement('label');
+  searchWrap.className = 'lang-sheet-search-wrap';
+  searchWrap.innerHTML = ICON_SEARCH;
   const search = document.createElement('input');
   search.type = 'search';
   search.className = 'lang-sheet-search';
@@ -289,12 +356,20 @@ function openLanguageSheet(kind) {
   search.autocomplete = 'off';
   search.setAttribute('aria-label', 'Search languages');
   search.dataset.testid = 'lang-sheet-search';
+  searchWrap.appendChild(search);
 
   const list = document.createElement('ul');
   list.className = 'lang-sheet-list';
   list.dataset.testid = 'lang-sheet-list';
-  const entries = (kind === 'source' ? [{ code: 'auto', name: 'Detect language' }] : []).concat(languages);
-  for (const { code, name } of entries) {
+
+  const addSection = (label, hint) => {
+    const li = document.createElement('li');
+    li.className = 'lang-sheet-section';
+    li.dataset.section = 'true';
+    li.innerHTML = `<span>${escapeHtml(label)}</span>${hint ? `<small>${escapeHtml(hint)}</small>` : ''}`;
+    list.appendChild(li);
+  };
+  const addItem = (code, name) => {
     const li = document.createElement('li');
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -303,17 +378,41 @@ function openLanguageSheet(kind) {
     btn.dataset.testid = `lang-option-${code}`;
     if (code === selected) btn.setAttribute('aria-current', 'true');
     const label = document.createElement('span');
+    label.className = 'lang-sheet-name';
     label.textContent = name;
     btn.appendChild(label);
     if (downloaded.has(code)) {
       const badge = document.createElement('span');
       badge.className = 'lang-sheet-badge';
-      badge.textContent = 'Downloaded';
+      badge.innerHTML = ICON_TICK;
+      badge.appendChild(document.createTextNode('Downloaded'));
       btn.appendChild(badge);
+    } else if (available.has(code)) {
+      const icon = document.createElement('span');
+      icon.className = 'lang-sheet-offline';
+      icon.dataset.testid = 'lang-downloadable';
+      icon.title = 'Can be downloaded for offline use';
+      icon.innerHTML = ICON_CLOUD;
+      btn.appendChild(icon);
     }
     li.appendChild(btn);
     list.appendChild(li);
+  };
+
+  if (kind === 'source') addItem('auto', 'Detect language');
+  const isDownloaded = (l) => downloaded.has(l.code);
+  const isAvailable = (l) => !downloaded.has(l.code) && available.has(l.code);
+  const rest = (l) => !downloaded.has(l.code) && !available.has(l.code);
+  if (languages.some(isDownloaded)) {
+    addSection('Downloaded', 'Ready offline');
+    languages.filter(isDownloaded).forEach((l) => addItem(l.code, l.name));
   }
+  if (languages.some(isAvailable)) {
+    addSection('Can be downloaded', 'For use offline');
+    languages.filter(isAvailable).forEach((l) => addItem(l.code, l.name));
+  }
+  addSection(downloaded.size || available.size ? 'Online only' : 'All languages');
+  languages.filter(rest).forEach((l) => addItem(l.code, l.name));
 
   const close = () => {
     sheet.hidden = true;
@@ -326,9 +425,17 @@ function openLanguageSheet(kind) {
   sheet.onclick = (e) => { if (e.target === sheet) close(); };
   search.addEventListener('input', () => {
     const q = search.value.trim().toLowerCase();
-    for (const btn of list.querySelectorAll('.lang-sheet-item')) {
-      btn.parentElement.hidden = Boolean(q) && !btn.textContent.toLowerCase().includes(q);
+    // Filter the languages, then hide any section left with none showing.
+    let section = null;
+    let shown = 0;
+    const settle = () => { if (section) section.hidden = shown === 0; };
+    for (const li of list.children) {
+      if (li.dataset.section) { settle(); section = li; shown = 0; continue; }
+      const name = li.querySelector('.lang-sheet-name').textContent.toLowerCase();
+      li.hidden = Boolean(q) && !name.includes(q);
+      if (!li.hidden) shown += 1;
     }
+    settle();
   });
   list.addEventListener('click', (e) => {
     const btn = e.target.closest('.lang-sheet-item');
@@ -340,7 +447,7 @@ function openLanguageSheet(kind) {
     onLangChange(code);
   });
 
-  panel.append(head, search, list);
+  panel.append(grip, head, searchWrap, list);
   sheet.appendChild(panel);
   sheet.hidden = false;
   // Bring the current language into view by scrolling the list itself
@@ -972,7 +1079,9 @@ function loadOfflineModuleWhenIdle() {
           // through refreshLanguageOptions would also re-trigger the
           // engine pre-warm next to the one onReady starts: two model
           // loads at once.)
-          onPacksChanged: () => setLanguages(currentSource(), currentTarget()),
+          // Also called once the catalogue is known, so the lists can mark
+          // the languages that can be downloaded.
+          onPacksChanged: onOfflineLanguagesChanged,
         });
         notifyOfflinePairChange();
       })

@@ -38,8 +38,12 @@ translation saved automatically to a searchable local history.
   (✕) icon in its corner instead of a separate "Clear" text link.
 - The language dropdowns are short: languages you've downloaded for
   offline use at the top, then a few you used recently, then the popular
-  ones (English, Spanish, French, German, Chinese, Portuguese). "More
-  languages…" at the bottom opens the full list with a search box.
+  ones (English, Spanish, French, German, Chinese, Portuguese). Languages
+  that can be downloaded for offline use say so ("Spanish ·
+  downloadable"). "More languages…" at the bottom opens the full list
+  with a search box, grouped into Downloaded, Can be downloaded and
+  Online only. Constructed and dead languages (Esperanto, Latin and the
+  like) aren't offered.
 - Minimal chrome — no header, and the language row can be collapsed to
   make more room for reading.
 - History is stored locally in **IndexedDB** and persists forever on the

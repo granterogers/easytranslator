@@ -43,7 +43,6 @@ export const FALLBACK_LANGUAGES = [
   { code: 'cs', name: 'Czech' },
   { code: 'da', name: 'Danish' },
   { code: 'nl', name: 'Dutch' },
-  { code: 'eo', name: 'Esperanto' },
   { code: 'et', name: 'Estonian' },
   { code: 'fi', name: 'Finnish' },
   { code: 'fr', name: 'French' },

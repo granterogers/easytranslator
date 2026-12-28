@@ -25,6 +25,7 @@
   --toast-text: #f1f5f9;
   --radius-lg: 20px;
   --radius-md: 14px;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.18), 0 6px 18px rgba(0, 0, 0, 0.12);
   --radius-sm: 10px;
   --tabbar-height: 76px;
   --safe-top: env(safe-area-inset-top, 0px);
@@ -51,6 +52,7 @@
   --tabbar-bg: rgba(248, 250, 252, 0.92);
   --toast-bg: #0f172a;
   --toast-text: #f1f5f9;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.06), 0 6px 18px rgba(15, 23, 42, 0.06);
 }
 
 * { box-sizing: border-box; }
@@ -109,7 +111,7 @@ button, input, select, textarea {
 
 .views {
   flex: 1;
-  padding: calc(var(--safe-top) + 8px) 18px calc(var(--tabbar-height) + var(--safe-bottom) + 16px);
+  padding: calc(var(--safe-top) + 10px) 16px calc(var(--tabbar-height) + var(--safe-bottom) + 20px);
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }
@@ -123,16 +125,16 @@ button, input, select, textarea {
   align-items: center;
   justify-content: center;
   width: 100%;
-  min-height: 28px;
-  margin-bottom: 2px;
+  min-height: 24px;
+  margin-bottom: 4px;
   background: none;
   border: none;
   cursor: pointer;
 }
 
 .lang-toggle-btn .chevron {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   fill: var(--text-faint);
   transition: transform 0.2s ease;
 }
@@ -148,73 +150,109 @@ button, input, select, textarea {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0 0 16px;
+  margin: 0 0 18px;
 }
 
-.lang-row .lang-select {
+/* A dropdown: a styled face (name + chevron) with the real <select> laid
+   over it, invisible, so a tap opens the phone's own picker. The face can
+   truncate a long name cleanly, which a bare <select> can't. */
+.lang-pick {
+  position: relative;
   flex: 1 1 0;
   min-width: 0;
-  /* tighter than the 14px/34px default so a name like "Portuguese" still
-     fits on a phone when the download button shares the row */
-  padding: 0 26px 0 12px;
-  background-position: right 6px center;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  padding: 0 30px 0 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-card);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
-/* While the download button shares the row, give the names a little more
-   room, so "Portuguese" still fits on a 375 px-wide iPhone SE. */
-.lang-row:has(.offline-btn:not([hidden])) { gap: 6px; }
-.lang-row:has(.offline-btn:not([hidden])) .swap-btn { width: 32px; min-width: 32px; }
-.lang-row:has(.offline-btn:not([hidden])) .lang-select {
-  padding: 0 20px 0 10px;
-  background-position: right 3px center;
-  background-size: 18px;
-  font-size: 15px;
+.lang-pick:active { background: var(--border); }
+.lang-pick:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+
+.lang-pick-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.lang-pick-chevron {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  width: 20px;
+  height: 20px;
+  margin-top: -10px;
+  fill: var(--text-faint);
+  pointer-events: none;
 }
 
 .lang-select {
+  position: absolute;
+  inset: -1px; /* over the face's border too: the whole face is tappable */
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
+  margin: 0;
+  opacity: 0;
   appearance: none;
   -webkit-appearance: none;
-  width: 100%;
-  min-height: 48px;
-  padding: 0 34px 0 14px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
-  background-color: var(--bg-elevated);
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill='%2394a3b8' d='M7 10l5 5 5-5z'/></svg>");
-  background-repeat: no-repeat;
-  background-position: right 10px center;
-  background-size: 20px;
-  color: var(--text);
-  font-size: 16px;
-  font-weight: 600;
+  border: none;
+  font-size: 16px; /* 16px so iOS doesn't zoom the page when it opens */
+  cursor: pointer;
 }
+
+/* While the download button shares the row, give the names a little more
+   room, so "Portuguese" still fits on a 375 px-wide iPhone. */
+.lang-row:has(.offline-btn:not([hidden])) { gap: 6px; }
+.lang-row:has(.offline-btn:not([hidden])) .swap-btn { width: 34px; min-width: 34px; }
+.lang-row:has(.offline-btn:not([hidden])) .lang-pick { padding: 0 22px 0 11px; }
+.lang-row:has(.offline-btn:not([hidden])) .lang-pick-name { font-size: 15px; }
+.lang-row:has(.offline-btn:not([hidden])) .lang-pick-chevron { right: 3px; width: 18px; height: 18px; margin-top: -9px; }
 
 .swap-btn {
   border-radius: var(--radius-md);
-  width: 48px;
+  width: 44px;
   height: 48px;
-  min-width: 48px;
+  min-width: 44px;
+  box-shadow: var(--shadow-card);
+  transition: transform 0.25s ease;
 }
 
-.swap-btn svg { width: 20px; height: 20px; fill: var(--accent); }
+.swap-btn svg { width: 20px; height: 20px; fill: var(--accent); transition: transform 0.25s ease; }
+.swap-btn:active svg { transform: rotate(180deg); }
 
 /* ---------- Text fields ---------- */
 
-.field-block { margin-bottom: 14px; }
+.field-block { margin-bottom: 12px; }
 
 .source-text-wrap { position: relative; }
 
 .source-text {
   width: 100%;
-  min-height: 100px;
+  min-height: 120px;
   resize: vertical;
   border-radius: var(--radius-lg);
   border: 1px solid var(--border);
   background: var(--bg-input);
   color: var(--text);
-  padding: 14px 44px 14px 14px;
+  padding: 16px 46px 16px 16px;
   font-size: 18px;
   line-height: 1.35;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.source-text:focus {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
 /* The textarea keeps the whole dictation session's text (never rewritten
@@ -240,7 +278,7 @@ button, input, select, textarea {
   pointer-events: none;
   overflow: hidden;
   border: 1px solid transparent;
-  padding: 14px 44px 14px 14px;
+  padding: 16px 46px 16px 16px;
   font-family: inherit;
   font-size: 18px;
   line-height: 1.35;
@@ -269,8 +307,8 @@ button, input, select, textarea {
 
 .clear-btn {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: 10px;
+  right: 10px;
   width: 30px;
   height: 30px;
   min-width: 30px;
@@ -292,8 +330,8 @@ button, input, select, textarea {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 28px;
-  padding: 6px 4px 0;
+  min-height: 30px;
+  padding: 8px 6px 0;
 }
 
 /* Red while the phrase-gap pause hasn't elapsed yet (more dictation now
@@ -358,7 +396,7 @@ button, input, select, textarea {
 /* ---------- Error ---------- */
 
 .error-banner {
-  margin-top: 12px;
+  margin: 4px 0 12px;
   padding: 12px 14px;
   border-radius: var(--radius-md);
   background: var(--error-bg);
@@ -370,16 +408,21 @@ button, input, select, textarea {
 
 /* ---------- Result ---------- */
 
-.result-block { margin-top: 14px; }
+.result-block { margin-top: 6px; }
 
-.result-text-wrap { position: relative; }
+/* The card: translation, then its romanized reading under it. */
+.result-text-wrap {
+  position: relative;
+  min-height: 64px;
+  border-radius: var(--radius-lg);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border));
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg-elevated));
+  box-shadow: var(--shadow-card);
+  padding: 16px 48px 16px 18px;
+}
 
 .result-text {
-  min-height: 60px;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border);
-  background: var(--bg-elevated);
-  padding: 14px 44px 14px 16px;
+  outline: none;
   font-size: 22px; /* default — js/main.js overrides inline, shrinking as the translation gets longer */
   line-height: 1.3;
   font-weight: 600;
@@ -390,8 +433,8 @@ button, input, select, textarea {
 
 .copy-btn {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: 10px;
+  right: 10px;
   width: 30px;
   height: 30px;
   min-width: 30px;
@@ -409,15 +452,18 @@ button, input, select, textarea {
 .copy-btn:active svg { fill: var(--accent); }
 
 .result-romanized {
-  margin: 8px 4px 0;
+  margin: 8px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--overlay-subtle);
   font-size: 16px;
+  line-height: 1.35;
   color: var(--text-dim);
 }
 
 .result-romanized[hidden] { display: none; }
 
 .translation-note {
-  margin: 8px 4px 0;
+  margin: 10px 6px 0;
   font-size: 12px;
   color: var(--text-faint);
 }
@@ -429,8 +475,8 @@ button, input, select, textarea {
 .history-toolbar {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin: 8px 0 14px;
+  gap: 12px;
+  margin: 4px 0 16px;
 }
 
 .search-box {
@@ -438,12 +484,14 @@ button, input, select, textarea {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 48px;
+  min-height: 46px;
   padding: 0 14px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border);
   background: var(--bg-elevated);
 }
+
+.search-box:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
 
 .search-icon { width: 18px; height: 18px; fill: var(--text-faint); flex-shrink: 0; }
 
@@ -469,10 +517,11 @@ button, input, select, textarea {
 }
 
 .history-item {
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   border: 1px solid var(--border);
   background: var(--bg-elevated);
-  padding: 14px;
+  box-shadow: var(--shadow-card);
+  padding: 12px 14px 14px 16px;
   cursor: pointer;
 }
 
@@ -481,15 +530,19 @@ button, input, select, textarea {
 .history-item-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 .history-langs {
-  font-size: 12px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.06em;
   color: var(--accent);
   text-transform: uppercase;
 }
@@ -500,9 +553,10 @@ button, input, select, textarea {
 }
 
 .history-delete {
-  width: 40px;
-  height: 40px;
-  min-width: 40px;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  margin: -6px -8px -6px 0;
   border-radius: 50%;
   border: none;
   background: none;
@@ -512,7 +566,7 @@ button, input, select, textarea {
   cursor: pointer;
 }
 
-.history-delete svg { width: 19px; height: 19px; fill: var(--text-faint); }
+.history-delete svg { width: 18px; height: 18px; fill: var(--text-faint); }
 
 .history-delete:active svg { fill: var(--danger); }
 
@@ -562,7 +616,7 @@ button, input, select, textarea {
 
 .tab-btn {
   flex: 1;
-  min-height: 60px;
+  min-height: 58px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -571,12 +625,23 @@ button, input, select, textarea {
   background: none;
   border: none;
   color: var(--text-faint);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
+  letter-spacing: 0.01em;
   cursor: pointer;
 }
 
-.tab-btn svg { width: 24px; height: 24px; fill: var(--text-faint); }
+/* The active tab's icon sits in a soft accent pill. */
+.tab-btn svg {
+  width: 52px;
+  height: 28px;
+  padding: 3px 14px;
+  border-radius: 999px;
+  fill: var(--text-faint);
+  transition: background-color 0.2s ease;
+}
+
+.tab-btn.active svg { background: color-mix(in srgb, var(--accent) 16%, transparent); }
 
 .tab-btn.active { color: var(--accent); }
 .tab-btn.active svg { fill: var(--accent); }
@@ -584,41 +649,71 @@ button, input, select, textarea {
 /* ---------- Settings ---------- */
 
 .settings-heading {
-  font-size: 20px;
+  font-size: 26px;
   font-weight: 700;
-  margin: 4px 0 20px;
+  letter-spacing: -0.02em;
+  margin: 6px 2px 22px;
 }
 
 .settings-section {
-  margin-bottom: 28px;
+  margin-bottom: 24px;
 }
 
 .settings-label {
   display: block;
-  font-size: 13px;
-  color: var(--text-dim);
-  margin-bottom: 10px;
+  margin: 0 4px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.settings-card {
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-card);
+  padding: 14px 16px;
+}
+
+.settings-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.settings-value {
+  flex: 0 0 auto;
+  font-weight: 700;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
 }
 
 .settings-section input[type="range"] {
   width: 100%;
+  margin: 14px 0 2px;
   accent-color: var(--accent);
 }
 
 .theme-toggle {
   display: flex;
-  gap: 8px;
-  background: var(--bg-input);
+  gap: 6px;
+  background: var(--bg-elevated);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 4px;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  padding: 5px;
 }
 
 .theme-btn {
   flex: 1;
-  min-height: 40px;
+  min-height: 42px;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: none;
   color: var(--text-dim);
   font-size: 14px;
@@ -636,7 +731,7 @@ button, input, select, textarea {
   font-size: 11px;
   color: var(--text-faint);
   letter-spacing: 0.02em;
-  margin: 32px 0 4px;
+  margin: 28px 0 4px;
 }
 
 /* ---------- Toast ---------- */
@@ -756,8 +851,22 @@ button, input, select, textarea {
 
 .offline-label[hidden] { display: none; }
 
-.problem-log-summary { margin: 4px 0 8px; font-size: 13px; color: var(--text-dim); }
-.problem-log-actions { display: flex; gap: 16px; }
+.problem-log-summary { margin: 0 0 12px; font-size: 14px; line-height: 1.4; color: var(--text-dim); }
+.problem-log-actions { display: flex; gap: 8px; }
+
+.pill-btn {
+  min-height: 36px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--overlay-subtle);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pill-btn:active { background: var(--border); }
 .problem-log-actions [hidden] { display: none; }
 
 .offline-sheet,
@@ -768,7 +877,26 @@ button, input, select, textarea {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.45);
+  background: rgba(0, 0, 0, 0.5);
+  animation: sheet-fade 0.18s ease-out;
+}
+
+.offline-sheet-panel,
+.lang-sheet-panel { animation: sheet-up 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+@keyframes sheet-fade { from { background: rgba(0, 0, 0, 0); } }
+@keyframes sheet-up { from { transform: translateY(40px); opacity: 0.6; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .offline-sheet, .lang-sheet, .offline-sheet-panel, .lang-sheet-panel { animation: none; }
+}
+
+.sheet-grip {
+  width: 38px;
+  height: 5px;
+  margin: 0 auto 10px;
+  border-radius: 3px;
+  background: var(--border);
 }
 
 .offline-sheet[hidden],
@@ -812,14 +940,17 @@ button, input, select, textarea {
 .offline-pack {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--border);
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--overlay-subtle);
   font-size: 14px;
 }
 
-.offline-pack-info { flex: 1; color: var(--text); }
-.offline-empty { font-size: 13px; color: var(--text-faint); padding: 4px 0; }
+.offline-pack:first-child { padding-top: 0; }
+.offline-pack-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.offline-pack-name { font-size: 15px; font-weight: 600; color: var(--text); }
+.offline-pack-meta { font-size: 13px; color: var(--text-dim); }
+.offline-empty { font-size: 14px; line-height: 1.4; color: var(--text-dim); padding: 0 0 4px; }
 
 .offline-update-btn {
   border: none;
@@ -830,8 +961,9 @@ button, input, select, textarea {
 }
 
 .offline-remove-btn {
-  width: 28px;
-  height: 28px;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
   border: none;
   border-radius: 50%;
   background: var(--overlay-subtle);
@@ -839,52 +971,94 @@ button, input, select, textarea {
   cursor: pointer;
 }
 
-.offline-usage { margin: 8px 0 0; font-size: 12px; color: var(--text-faint); }
+.offline-usage { margin: 10px 0 0; font-size: 12px; color: var(--text-faint); }
 
 /* ---------- Full language list ("More languages…") ---------- */
 
 .lang-sheet-panel {
   width: 100%;
   max-width: 520px;
-  max-height: min(80vh, 640px);
+  max-height: min(82vh, 680px);
   display: flex;
   flex-direction: column;
   background: var(--bg-elevated);
   color: var(--text);
-  border-top-left-radius: var(--radius-lg);
-  border-top-right-radius: var(--radius-lg);
-  padding: 14px 16px 0;
-  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.3);
+  border-top-left-radius: 24px;
+  border-top-right-radius: 24px;
+  padding: 8px 16px 0;
+  box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.35);
 }
 
-.lang-sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-.lang-sheet-title { margin: 0; font-size: 16px; font-weight: 700; }
+.lang-sheet-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 8px; }
+.lang-sheet-title { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
 
-.lang-sheet-search {
-  width: 100%;
-  min-height: 42px;
+.lang-sheet-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
   padding: 0 12px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   border: 1px solid var(--border);
   background: var(--bg-input);
+}
+
+.lang-sheet-search-wrap:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+.lang-sheet-search-wrap svg { width: 18px; height: 18px; flex-shrink: 0; fill: var(--text-faint); }
+
+.lang-sheet-search {
+  flex: 1;
+  min-width: 0;
+  min-height: 42px;
+  border: none;
+  outline: none;
+  background: none;
   color: var(--text);
   font-size: 16px; /* 16px so iOS doesn't zoom the page on focus */
 }
+
+.lang-sheet-search::placeholder { color: var(--text-faint); }
 
 .lang-sheet-list {
   position: relative; /* offsetParent for scrolling to the current language */
   list-style: none;
   margin: 8px -16px 0;
-  padding: 0 0 calc(12px + var(--safe-bottom));
+  padding: 0 0 calc(16px + var(--safe-bottom));
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }
 
 .lang-sheet-list li[hidden] { display: none; }
 
+/* Section headers stick to the top while their languages scroll by. */
+.lang-sheet-section {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 16px 16px 6px;
+  background: var(--bg-elevated);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.lang-sheet-section small {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  text-align: right;
+}
+
 .lang-sheet-item {
   width: 100%;
-  min-height: 46px;
+  min-height: 48px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -904,7 +1078,10 @@ button, input, select, textarea {
 
 .lang-sheet-badge {
   flex: 0 0 auto;
-  padding: 2px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px 3px 7px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--accent) 16%, transparent);
   color: var(--accent);
@@ -912,8 +1089,13 @@ button, input, select, textarea {
   font-weight: 600;
 }
 
+.lang-sheet-badge svg { width: 14px; height: 14px; fill: currentColor; }
+
+.lang-sheet-offline { flex: 0 0 auto; display: inline-flex; }
+.lang-sheet-offline svg { width: 22px; height: 22px; fill: color-mix(in srgb, var(--accent) 75%, var(--text-faint)); }
+
 .history-romanized {
-  margin: 2px 0 0;
-  font-size: 13px;
+  margin: 3px 0 0;
+  font-size: 14px;
   color: var(--text-dim);
 }

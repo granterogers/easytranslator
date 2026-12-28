@@ -75,6 +75,8 @@ export function mockTranslate(text, target) {
 const EXTRA_MOCK_LANGUAGES = [
   { code: 'pb', name: 'Portuguese (Brazil)' }, { code: 'ja', name: 'Japanese' },
   { code: 'th', name: 'Thai' }, { code: 'zh', name: 'Chinese' },
+  // Real servers offer it; the app must not (language-picker.spec).
+  { code: 'eo', name: 'Esperanto' },
 ];
 
 // ---------- Network on/off ----------

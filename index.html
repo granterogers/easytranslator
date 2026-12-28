@@ -48,11 +48,22 @@
       </div>
 
       <div class="lang-row" id="langRow">
-        <select id="sourceLang" class="lang-select" aria-label="Source language"></select>
+        <!-- Each dropdown is a styled face with the real <select> laid over
+             it, invisible, so a tap still opens the phone's own picker. The
+             face shows the plain name; the options can carry more ("· downloadable"). -->
+        <div class="lang-pick">
+          <span id="sourceLangName" class="lang-pick-name" aria-hidden="true"></span>
+          <svg class="lang-pick-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg>
+          <select id="sourceLang" class="lang-select" aria-label="Source language"></select>
+        </div>
         <button id="swapBtn" class="icon-btn swap-btn" type="button" aria-label="Swap languages">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h11l-3-3 1.4-1.4L21.8 8l-5.4 5.4L15 12l3-3H7V7zm10 10H6l3 3-1.4 1.4L2.2 16l5.4-5.4L9 12l-3 3h11v2z"/></svg>
         </button>
-        <select id="targetLang" class="lang-select" aria-label="Target language"></select>
+        <div class="lang-pick">
+          <span id="targetLangName" class="lang-pick-name" aria-hidden="true"></span>
+          <svg class="lang-pick-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5z"/></svg>
+          <select id="targetLang" class="lang-select" aria-label="Target language"></select>
+        </div>
         <!-- Offline (on-device) download for the current pair, right beside
              the language it's for — no row of its own. A small tile the
              height of the dropdowns: icon plus one word ("Offline", the
@@ -99,11 +110,11 @@
       <div class="field-block result-block" id="resultBlock" hidden>
         <div class="result-text-wrap">
           <div class="result-text" id="resultText" tabindex="0" aria-live="polite"></div>
+          <p id="resultRomanized" class="result-romanized" hidden></p>
           <button id="copyResultBtn" class="copy-btn" type="button" aria-label="Copy translation">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12V1zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11v14z"/></svg>
           </button>
         </div>
-        <p id="resultRomanized" class="result-romanized" hidden></p>
         <p id="translationNote" class="translation-note" hidden></p>
       </div>
 
@@ -133,7 +144,7 @@
       <h2 class="settings-heading">Settings</h2>
 
       <div class="settings-section">
-        <label class="settings-label">Appearance</label>
+        <h3 class="settings-label">Appearance</h3>
         <div class="theme-toggle">
           <button id="themeDarkBtn" class="theme-btn" type="button">Dark</button>
           <button id="themeLightBtn" class="theme-btn" type="button">Light</button>
@@ -141,31 +152,38 @@
       </div>
 
       <div class="settings-section">
-        <label for="phraseGapInput" class="settings-label">
-          Dictation: start a new phrase after a pause of
-          <span id="phraseGapValue">4.0s</span>
-        </label>
-        <input type="range" id="phraseGapInput" min="0" max="8" step="0.5" value="4">
+        <h3 class="settings-label">Dictation</h3>
+        <div class="settings-card">
+          <label for="phraseGapInput" class="settings-row">
+            <span>Start a new phrase after a pause of</span>
+            <span id="phraseGapValue" class="settings-value">4.0s</span>
+          </label>
+          <input type="range" id="phraseGapInput" min="0" max="8" step="0.5" value="4">
+        </div>
       </div>
 
       <!-- Explicitly requested: one compact place to see and remove offline
            language packs. Hidden when this deploy offers none. -->
       <div class="settings-section" id="offlineSettings" data-testid="offline-settings" hidden>
-        <label class="settings-label">Offline languages</label>
-        <ul id="offlinePackList" class="offline-pack-list" data-testid="offline-pack-list"></ul>
-        <p id="offlineUsage" class="offline-usage" data-testid="offline-usage"></p>
+        <h3 class="settings-label">Offline languages</h3>
+        <div class="settings-card">
+          <ul id="offlinePackList" class="offline-pack-list" data-testid="offline-pack-list"></ul>
+          <p id="offlineUsage" class="offline-usage" data-testid="offline-usage"></p>
+        </div>
       </div>
 
       <!-- Explicitly requested: a record of what the app did and what went
            wrong, kept on this device only, to hand over when reporting a
            problem. No typed text or translations are in it. See js/diag.js. -->
       <div class="settings-section" id="problemLog" data-testid="problem-log">
-        <label class="settings-label">Problem log</label>
-        <p id="problemLogSummary" class="problem-log-summary" data-testid="problem-log-summary"></p>
-        <div class="problem-log-actions">
-          <button id="problemLogCopyBtn" class="text-btn" type="button" data-testid="problem-log-copy">Copy</button>
-          <button id="problemLogShareBtn" class="text-btn" type="button" data-testid="problem-log-share" hidden>Share</button>
-          <button id="problemLogClearBtn" class="text-btn" type="button" data-testid="problem-log-clear">Clear</button>
+        <h3 class="settings-label">Problem log</h3>
+        <div class="settings-card">
+          <p id="problemLogSummary" class="problem-log-summary" data-testid="problem-log-summary"></p>
+          <div class="problem-log-actions">
+            <button id="problemLogCopyBtn" class="pill-btn" type="button" data-testid="problem-log-copy">Copy</button>
+            <button id="problemLogShareBtn" class="pill-btn" type="button" data-testid="problem-log-share" hidden>Share</button>
+            <button id="problemLogClearBtn" class="pill-btn" type="button" data-testid="problem-log-clear">Clear</button>
+          </div>
         </div>
       </div>
 

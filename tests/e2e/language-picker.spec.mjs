@@ -106,9 +106,56 @@ test('download button is a tile the height of the dropdowns', async ({ browser }
     const sel = await page.locator('#targetLang').boundingBox();
     expect(Math.abs(b.height - sel.height)).toBeLessThanOrEqual(2);
     expect(b.width).toBeGreaterThanOrEqual(44);
-    // The language names still fit beside it on a phone.
-    const fits = await page.locator('#targetLang').evaluate((s) => s.scrollWidth <= s.clientWidth + 1);
+    // The language name still fits beside it on a phone (the dropdown's
+    // face shows the plain name; the invisible <select> sits on top).
+    await expect(page.locator('#targetLangName')).toHaveText(await page.locator('#targetLang option:checked').evaluate((o) => o.value === 'auto' ? 'Detect language' : o.textContent.replace(/ · downloadable$/, '')));
+    const fits = await page.locator('#targetLangName').evaluate((s) => s.scrollWidth <= s.clientWidth + 1);
     expect(fits).toBe(true);
+    const face = await page.locator('#targetLangName').evaluate((n) => n.parentElement.getBoundingClientRect().toJSON());
+    expect(Math.abs(face.width - sel.width)).toBeLessThanOrEqual(1); // the select covers its face, so a tap opens it
+  });
+});
+
+test('languages that can be downloaded are marked; no Esperanto', async ({ browser }, testInfo) => {
+  await withApp(browser, testInfo, async ({ page }) => {
+    // Once the offline module knows the catalogue, the short list says which
+    // languages can be downloaded, in words (an <option> holds only text).
+    await expect.poll(() => page.locator('#targetLang option[value="es"]').textContent(), { timeout: 15000 })
+      .toBe('Spanish · downloadable');
+    expect(await page.locator('#targetLang option[value="zh"]').textContent()).toBe('Chinese');
+    expect(await page.locator('#targetLang option[value="en"]').textContent()).toBe('English');
+    await expect(page.locator('#targetLangName')).not.toContainText('downloadable');
+
+    // The full list puts them in their own section, each with a cloud icon.
+    await page.selectOption('#targetLang', '__more');
+    const sheet = page.getByTestId('lang-sheet');
+    await expect(sheet).toBeVisible();
+    const sections = await sheet.locator('.lang-sheet-section > span').allTextContents();
+    expect(sections).toEqual(['Can be downloaded', 'Online only']);
+    await expect(sheet.getByTestId(`lang-option-${lang}`).getByTestId('lang-downloadable')).toBeVisible();
+    await expect(sheet.getByTestId('lang-option-ja').getByTestId('lang-downloadable')).toHaveCount(0);
+    // Searching hides a section left with nothing in it.
+    await sheet.getByTestId('lang-sheet-search').fill('japan');
+    await expect(sheet.locator('.lang-sheet-section:not([hidden]) > span')).toHaveText(['Online only']);
+    await sheet.getByTestId('lang-sheet-search').fill('');
+
+    // Constructed languages are gone, even though the server offered Esperanto.
+    await expect(sheet.getByTestId('lang-option-eo')).toHaveCount(0);
+    await expect(sheet.locator('.lang-sheet-item', { hasText: 'Esperanto' })).toHaveCount(0);
+    await tap(page, sheet.getByTestId('lang-sheet-close'));
+
+    // Downloaded: its own section, the plain name in the short list, and the
+    // marking remembered for the next launch (before the offline module loads).
+    await downloadViaUi(page, lang);
+    await expect.poll(() => groupOf(page, '#targetLang', lang)).toBe('Downloaded');
+    expect(await page.locator(`#targetLang option[value="${lang}"]`).textContent()).not.toContain('downloadable');
+    await page.selectOption('#targetLang', '__more');
+    expect((await sheet.locator('.lang-sheet-section > span').allTextContents())[0]).toBe('Downloaded');
+    await tap(page, sheet.getByTestId('lang-sheet-close'));
+    await page.reload();
+    await expect(page.locator('#targetLang option')).not.toHaveCount(0);
+    const other = lang === 'fr' ? 'de' : 'fr';
+    expect(await page.locator(`#targetLang option[value="${other}"]`).textContent()).toMatch(/ · downloadable$/);
   });
 });
 

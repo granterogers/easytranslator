@@ -55,8 +55,23 @@ export async function init({ languageName } = {}) {
 }
 
 async function ensureCatalogue() {
-  if (!catalogue) catalogue = await storage.loadCatalogue();
+  if (!catalogue) {
+    catalogue = await storage.loadCatalogue();
+    // Arrived late (the app started with no signal): the language lists
+    // can now mark which languages can be downloaded.
+    if (catalogue) packsChanged();
+  }
   return catalogue;
+}
+
+// App language codes that can be downloaded for on-device translation on
+// this deploy (English is the other half of every pack, so it isn't
+// listed). Empty until the catalogue has loaded. The language lists mark
+// these; js/main.js remembers the answer so the next launch can mark them
+// before this module loads.
+export function downloadableLanguages() {
+  if (!catalogue) return [];
+  return Object.keys(TO_PACK).filter((code) => code !== 'en' && catalogueHas(TO_PACK[code]));
 }
 
 // ---------- Routing ----------
@@ -572,7 +587,7 @@ export async function renderSettings() {
   if (!s.packs.length) {
     const empty = document.createElement('li');
     empty.className = 'offline-empty';
-    empty.textContent = 'None yet — tap the download icon next to the languages to save one.';
+    empty.textContent = 'None yet. Pick a language marked “downloadable”, then tap the cloud tile beside it.';
     settingsList.appendChild(empty);
   }
   for (const p of s.packs.sort((a, b) => getLanguageName(a.code).localeCompare(getLanguageName(b.code)))) {
@@ -581,7 +596,13 @@ export async function renderSettings() {
     li.dataset.testid = `offline-pack-${p.code}`;
     const info = document.createElement('span');
     info.className = 'offline-pack-info';
-    info.textContent = `${getLanguageName(p.code)} · ${fmtMB(p.bytes)} · ${fmtAgo(p.lastUsed)}`;
+    const name = document.createElement('span');
+    name.className = 'offline-pack-name';
+    name.textContent = getLanguageName(p.code);
+    const meta = document.createElement('span');
+    meta.className = 'offline-pack-meta';
+    meta.textContent = `${fmtMB(p.bytes)} · ${fmtAgo(p.lastUsed)}`;
+    info.append(name, meta);
     li.appendChild(info);
     if (p.updateAvailable) {
       const upd = document.createElement('button');
